@@ -107,11 +107,13 @@ void (async() => {
       }
     }
 
-    Term.altScreen()
+    if(Term.isInteractive)
+      Term.altScreen()
 
     const result = await bedoc.processFiles()
 
-    Term.mainScreen()
+    if(Term.isInteractive)
+      Term.mainScreen()
 
     cliOutput.render(false)
 
@@ -124,11 +126,11 @@ void (async() => {
     if(errored?.length > 0) {
       const errors = errored.map(e => e.error)
       Tantrum.new("Error processing files", errors).report(true)
+      process.exitCode = 1
     }
-
-    process.exit(0)
   } catch(error) {
-    Term.mainScreen()
+    if(Term.isInteractive)
+      Term.mainScreen()
 
     Sass.new("Starting BeDoc", error).report(true)
 

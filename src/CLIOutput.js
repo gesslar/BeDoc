@@ -100,7 +100,8 @@ export default class CLIOutput  {
   }
 
   /**
-   * Applies a single update for a file and re-renders. Messages are either a
+   * Applies a single update for a file and re-renders when interactive.
+   * Messages are either a
    * size update ({kind: "input-size"|"output-size", value}) or a stage
    * transition ({kind: "stage", stage, state}).
    *
@@ -128,7 +129,8 @@ export default class CLIOutput  {
         break
     }
 
-    this.render()
+    if(Term.isInteractive)
+      this.render()
   }
 
   /**
