@@ -33,6 +33,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "test": "node --test test/*.test.js",
     "update": "npx npm-check-updates -u && npm install",
     "lint": "npx eslint .",
     "lint:fix": "npx eslint . --fix",
