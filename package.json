@@ -4,7 +4,7 @@
   "description": "Pluggable documentation engine for any language and format",
   "publisher": "gesslar",
   "author": "gesslar",
-  "license": "Unlicense",
+  "license": "0BSD",
   "main": "./src/core/Core.js",
   "repository": {
     "type": "git",
