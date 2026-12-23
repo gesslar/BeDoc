@@ -179,6 +179,34 @@ describe("Configuration comma-separated patterns", () => {
     assert.deepEqual(names(input), ["a.c", "c.c", "notes.md"])
   })
 
+  test("commas inside a character class are part of the pattern", async t => {
+    const {base} = setup(t)
+    const {input} = await validate(base, {input: "[a,b].c"})
+
+    assert.deepEqual(names(input), ["a.c", "b.c"])
+  })
+
+  test("a character class can sit beside other patterns", async t => {
+    const {base} = setup(t)
+    const {input} = await validate(base, {input: "[a,b].c,*.md"})
+
+    assert.deepEqual(names(input), ["a.c", "b.c", "notes.md"])
+  })
+
+  test("a character class is honoured in exclude too", async t => {
+    const {base} = setup(t)
+    const config = await validate(base, {input: "*.c", exclude: "[a,x].c"})
+
+    assert.deepEqual(names(config.input), ["b.c"])
+  })
+
+  test("an opening bracket with no partner does not swallow the separators", async t => {
+    const {base} = setup(t)
+    const {input} = await validate(base, {input: "[nothing,a.c,b.c"})
+
+    assert.deepEqual(names(input), ["a.c", "b.c"])
+  })
+
   test("a string exclude may list several patterns", async t => {
     const {base} = setup(t)
     const config = await validate(base, {input: "**/*.c", exclude: "a.c,**/c.c"})

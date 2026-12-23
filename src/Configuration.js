@@ -175,8 +175,9 @@ export default class Configuration {
 
   /**
    * Split a comma-separated list of glob patterns. Commas inside braces
-   * belong to the pattern (`src/{a,b}.js`) and are left alone. Surrounding
-   * whitespace and empty entries are dropped.
+   * (`src/{a,b}.js`) or a character class (`src/[a,b].js`) belong to the
+   * pattern and are left alone. Surrounding whitespace and empty entries
+   * are dropped.
    *
    * @param {string} list - The comma-separated patterns.
    * @returns {string[]} The individual patterns.
@@ -185,14 +186,23 @@ export default class Configuration {
     const patterns = []
     let current = ""
     let depth = 0
+    let inClass = false
 
-    for(const char of list) {
-      if(char === "{")
+    for(const [index, char] of [...list].entries()) {
+      if(inClass) {
+        // A character class runs to its closing bracket, whatever it holds.
+        if(char === "]")
+          inClass = false
+      } else if(char === "[" && list.indexOf("]", index + 1) !== -1) {
+        // An opening bracket with no partner is an ordinary character.
+        inClass = true
+      } else if(char === "{") {
         depth++
-      else if(char === "}" && depth > 0)
+      } else if(char === "}" && depth > 0) {
         depth--
+      }
 
-      if(char === "," && depth === 0) {
+      if(char === "," && depth === 0 && !inClass) {
         patterns.push(current)
         current = ""
       } else {
