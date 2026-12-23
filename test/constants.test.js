@@ -38,7 +38,6 @@ describe("Action", () => {
 describe("Environment", () => {
   test("lists the supported environments", () => {
     assert.deepEqual({...Environment}, {
-      EXTENSION: "extension",
       NPM: "npm",
       ACTION: "action",
       CLI: "cli",
