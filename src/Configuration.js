@@ -420,6 +420,17 @@ export default class Configuration {
       if(!partner || key > partner)
         continue
 
+      // One source giving both is a mistake in that source. Report it
+      // before anything is overridden, so a more specific source cannot
+      // hide it.
+      for(const layer of allOptions) {
+        if(given(layer, key) && given(layer, partner)) {
+          throw new SyntaxError(
+            `Options \`${key}\` and \`${partner}\` are mutually exclusive`,
+          )
+        }
+      }
+
       allOptions.forEach((layer, index) => {
         const mine = [key, partner].filter(option => given(layer, option))
 

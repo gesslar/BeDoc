@@ -892,6 +892,24 @@ describe("Configuration exclusive options across sources", () => {
     assert.ok(!("warnings" in config))
   })
 
+  test("a more specific option does not hide a softer source that gives both", async t => {
+    const {base, dir} = setup(t, files)
+
+    await assert.rejects(
+      validate(base, {input: "*.c", language: "lua", project: {language: "lpc", parser: join(dir, "p.js")}}),
+      {name: "SyntaxError", message: "Options `language` and `parser` are mutually exclusive"},
+    )
+  })
+
+  test("nor does the other half of the pair from a more specific source", async t => {
+    const {base, dir} = setup(t, {...files, "both.json": {format: "csv", formatter: "f.js"}})
+
+    await assert.rejects(
+      validate(base, {input: "*.c", formatter: join(dir, "f.js"), config: join(dir, "both.json")}),
+      {message: "Options `format` and `formatter` are mutually exclusive"},
+    )
+  })
+
   test("a softer source giving both is still an error", async t => {
     const {base, dir} = setup(t, files)
 
