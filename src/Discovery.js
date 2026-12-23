@@ -6,7 +6,7 @@ import Action from "./Action.js"
 import {Schemer} from "@gesslar/negotiator/browser"
 
 /**
- * @import {Glog} from "@gesslar/toolkit"
+ * @typedef {InstanceType<typeof import("@gesslar/toolkit").Glog>} Glog
  */
 
 export default class Discovery {
