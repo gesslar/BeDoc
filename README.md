@@ -97,7 +97,6 @@ licenses:
 | [@gesslar/negotiator](https://github.com/gesslar/Negotiator) | 0BSD |
 | [@gesslar/toolkit](https://github.com/gesslar/toolkit) | 0BSD |
 | [commander](https://github.com/tj/commander.js) | MIT |
-| [error-stack-parser](https://github.com/stacktracejs/error-stack-parser) | MIT |
 
 ---
 

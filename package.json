@@ -47,8 +47,7 @@
     "@gesslar/colours": "^1.0.0",
     "@gesslar/negotiator": "^1.0.0",
     "@gesslar/toolkit": "^6.0.3",
-    "commander": "^15.0.0",
-    "error-stack-parser": "^2.1.4"
+    "commander": "^15.0.0"
   },
   "devDependencies": {
     "@gesslar/uglier": "^2.4.1",
