@@ -5,7 +5,7 @@
   "publisher": "gesslar",
   "author": "gesslar",
   "license": "0BSD",
-  "main": "./src/core/Core.js",
+  "main": "./src/BeDoc.js",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gesslar/BeDoc.git"
@@ -15,12 +15,12 @@
   },
   "exports": {
     ".": {
-      "import": "./src/core/Core.js",
-      "types": "./dist/types/core/Core.d.ts"
+      "import": "./src/BeDoc.js",
+      "types": "./dist/types/BeDoc.d.ts"
     },
     "./BeDoc": {
-      "import": "./src/core/Core.js",
-      "types": "./dist/types/core/Core.d.ts"
+      "import": "./src/BeDoc.js",
+      "types": "./dist/types/BeDoc.d.ts"
     },
     "./*": {
       "import": "./src/*",
@@ -28,7 +28,7 @@
     }
   },
   "type": "module",
-  "types": "dist/types/index.d.ts",
+  "types": "dist/types/BeDoc.d.ts",
   "engines": {
     "node": ">=24"
   },
