@@ -5,7 +5,7 @@
   "publisher": "gesslar",
   "author": "gesslar",
   "license": "0BSD",
-  "main": "./src/BeDoc.js",
+  "main": "./src/core/Core.js",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gesslar/BeDoc.git"
