@@ -34,7 +34,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "update": "npx npm-check-updates -u && npm install",
+    "update": "npx -y npm-check-updates -u && npm install",
     "lint": "npx eslint .",
     "lint:fix": "npx eslint . --fix",
     "pr": "gt submit -p --ai",
@@ -68,5 +68,9 @@
     "language",
     "format",
     "hooks"
-  ]
+  ],
+  "allowScripts": {
+    "@gesslar/toolkit@5.9.1": true,
+    "@gesslar/toolkit@6.0.3": true
+  }
 }
