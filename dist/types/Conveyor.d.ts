@@ -1,10 +1,12 @@
 export default class Conveyor {
-    constructor({ parse, print, glog, contract, output }: {
-        parse: any;
-        print: any;
-        glog: any;
+    constructor({ basePath, parser, formatter, hooks, contract, output, cli }: {
+        basePath: any;
+        parser: any;
+        formatter: any;
+        hooks: any;
         contract: any;
         output: any;
+        cli: any;
     });
     /**
      * Defines the per-file processing pipeline.
@@ -13,10 +15,10 @@ export default class Conveyor {
      */
     setup(builder: ActionBuilder): void;
     /**
-     * Processes files through the parse→print pipeline with concurrency.
+     * Processes files through the parser→formatter pipeline with concurrency.
      *
      * @param {Array<FileObject>} files - List of files to process.
-     * @param {number} maxConcurrent - Maximum number of concurrent tasks.
+     * @param {number} [maxConcurrent] - Maximum number of files to process at a time.
      * @returns {Promise<object>} - Resolves with {succeeded, errored, warned}.
      */
     convey(files: Array<FileObject>, maxConcurrent?: number): Promise<object>;
