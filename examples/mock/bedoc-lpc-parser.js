@@ -82,7 +82,7 @@ export default class LpcParser {
     ctx = Data.append(ctx, "\n")
 
     const result = []
-    const lines = ctx.split("\n")
+    const lines = ctx.split(/\r?\n/)
 
     while(lines.length) {
       const block = {}

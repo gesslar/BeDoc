@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import {readdirSync, readFileSync} from "node:fs"
+import {readdirSync, readFileSync, writeFileSync} from "node:fs"
 import {basename, extname, join} from "node:path"
 import {describe, test} from "node:test"
 
@@ -139,6 +139,39 @@ describe("example engines", () => {
     assert.equal(status, 0, log)
     assert.equal(readdirSync(out).length, 1)
   })
+
+  // Windows editors and checkouts leave CRLF line endings in source files.
+  // Each parser must document such a file exactly as it does the LF original.
+  const crlfCases = {
+    "the LPC parser": [EXAMPLES.lpc, "arrays.c", ["--parser", EXAMPLES.lpcParser]],
+    "the mock folder's LPC parser": [EXAMPLES.lpc, "arrays.c", ["--language", "lpc", "--mock", EXAMPLES.mock]],
+    "the Lua parser": [EXAMPLES.lua, "colour.lua", ["--parser", EXAMPLES.luaParser]],
+  }
+
+  for(const [name, [dir, file, parser]] of Object.entries(crlfCases)) {
+    test(`${name} reads CRLF source the same as LF`, t => {
+      const original = readFileSync(join(dir, file), "utf8")
+      const windows = tempDir(t)
+
+      assert.ok(!original.includes("\r"), "the sample is expected to be stored with LF")
+      writeFileSync(join(windows, file), original.replaceAll("\n", "\r\n"))
+
+      const formatter = parser.includes("--mock")
+        ? ["--format", "markdown"]
+        : ["--formatter", EXAMPLES.markdownFormatter]
+      const lf = run(t, ["--input", join(dir, file), ...parser, ...formatter])
+      const crlf = run(t, ["--input", join(windows, file), ...parser, ...formatter])
+      const output = `${basename(file, extname(file))}.md`
+
+      assert.equal(lf.status, 0, lf.log)
+      assert.equal(crlf.status, 0, crlf.log)
+      assert.ok(readFileSync(join(lf.out, output), "utf8").length > 0)
+      assert.equal(
+        readFileSync(join(crlf.out, output), "utf8"),
+        readFileSync(join(lf.out, output), "utf8"),
+      )
+    })
+  }
 
   test("the mock folder's engines behave like the packaged ones", t => {
     const mock = run(t, [
