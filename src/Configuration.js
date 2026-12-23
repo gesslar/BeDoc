@@ -10,8 +10,13 @@ import Environment from "./Environment.js"
 
 export default class Configuration {
   async validate({options, source}) {
-    const {basePath: base} = options
     const finalOptions = {}
+
+    // Every entry point may omit the base path; it falls back to the
+    // directory BeDoc was started in.
+    options.basePath ??= new DirectoryObject()
+
+    const {basePath: base} = options
 
     this.#mapEntryOptions({options, source})
 
@@ -35,6 +40,7 @@ export default class Configuration {
     }
 
     const allOptions = await this.#findAllOptions(options)
+    const warnings = this.#resolveExclusiveOptions(allOptions, source)
 
     Object.assign(finalOptions, await this.#mergeOptions(allOptions))
 
@@ -101,24 +107,42 @@ export default class Configuration {
           continue
       }
 
+      // `input` and `exclude` are glob patterns (or arrays of them).
+      if(key === "input" || key === "exclude") {
+        if(!Data.isType(value, "Array") && !Data.isType(value, "String")) {
+          throw new TypeError(
+            `Option \`${key}\` must be a string or an array of strings`,
+          )
+        }
+
+        // A string may carry several comma-separated patterns, which is how
+        // the command line and the environment express a list. An array is
+        // taken as given, one pattern per element.
+        value = Data.isType(value, "Array")
+          ? value
+          : this.#splitPatterns(value)
+      }
+
+      // `exclude` is a priority key, so it is settled before `input` and is
+      // applied while the input patterns are resolved.
+      if(key === "exclude") {
+        finalOptions[key] = value
+
+        continue
+      }
+
       // Additional path validation if needed
       if(path && !nothing) {
         const {mustExist, type: pathType} = path
 
-        // `input` and `exclude` are glob patterns (or arrays of them). Each
-        // is resolved against the base directory via DirectoryObject's glob.
-        if(key === "input" || key === "exclude") {
-          if(!Data.isType(value, "Array") && !Data.isType(value, "String")) {
-            throw new TypeError(
-              `Option \`${key}\` must be a string or an array of strings`,
-            )
-          }
-
-          const patterns = Data.isType(value, "Array") ? value : [value]
+        // Each input pattern is resolved against the base directory via
+        // DirectoryObject's glob, leaving out anything `exclude` matches.
+        if(key === "input") {
+          const exclude = finalOptions.exclude ?? []
 
           const settled = await Promised.settle(
-            patterns.map(async pat => {
-              const {files} = await base.glob(pat)
+            value.map(async pat => {
+              const {files} = await base.glob(pat, {exclude})
 
               return files
             })
@@ -143,8 +167,42 @@ export default class Configuration {
       status: "success",
       validated: true,
       basePath: base,
+      ...(options.project ? {project: options.project} : {}),
+      ...(warnings.length > 0 ? {warnings} : {}),
       ...finalOptions,
     }
+  }
+
+  /**
+   * Split a comma-separated list of glob patterns. Commas inside braces
+   * belong to the pattern (`src/{a,b}.js`) and are left alone. Surrounding
+   * whitespace and empty entries are dropped.
+   *
+   * @param {string} list - The comma-separated patterns.
+   * @returns {string[]} The individual patterns.
+   */
+  #splitPatterns(list) {
+    const patterns = []
+    let current = ""
+    let depth = 0
+
+    for(const char of list) {
+      if(char === "{")
+        depth++
+      else if(char === "}" && depth > 0)
+        depth--
+
+      if(char === "," && depth === 0) {
+        patterns.push(current)
+        current = ""
+      } else {
+        current += char
+      }
+    }
+
+    patterns.push(current)
+
+    return patterns.map(pattern => pattern.trim()).filter(Boolean)
   }
 
   #mapEntryOptions({options = {}, source}) {
@@ -160,14 +218,6 @@ export default class Configuration {
 
       options[key] = {value, source}
     }
-
-    // We will need to inject some options if they are not available
-    const cwd = process.cwd()
-    const dir = new DirectoryObject(cwd)
-
-    // Inject basePath if not available
-    if(!options.basePath)
-      options.basePath = dir
 
     // Add defaults which are missing
     for(const [key, param] of Object.entries(ConfigurationParameters)) {
@@ -212,7 +262,13 @@ export default class Configuration {
   }
 
   /**
-   * Find all options from all sources
+   * Find all options from all sources, ordered from the softest to the most
+   * specific: the project's package.json, the config file, the environment,
+   * and finally the entry options (command line flags or library options).
+   * Later sources override earlier ones.
+   *
+   * The same order decides which config file is loaded and which profile is
+   * selected when more than one source names one.
    *
    * @param {object} entryOptions - The command line options.
    * @returns {Promise<object[]>} All options from all sources.
@@ -222,61 +278,59 @@ export default class Configuration {
     const allOptions = []
     const environmentVariables = this.#getEnvironmentVariables()
 
-    if(environmentVariables)
-      allOptions.push({source: "environment", options: environmentVariables})
-
-    const packageJson = entryOptions?.project
-
-    if(packageJson) {
-      allOptions.push({source: "packageJson", options: packageJson})
-    } else {
+    // The project's `bedoc` section arrives pre-read from the CLI; otherwise
+    // it is read from the base path's package.json, if there is one.
+    if(!entryOptions.project) {
       const packageJsonFile = basePath.getFile("package.json")
 
       if(await packageJsonFile.exists) {
-        const packageJson = await packageJsonFile.loadData()
+        const {bedoc} = await packageJsonFile.loadData() ?? {}
 
-        if(packageJson.bedoc)
-          allOptions.push({source: "packageJson", options: packageJson.bedoc})
+        if(bedoc)
+          entryOptions.project = bedoc
       }
     }
 
+    const packageJson = entryOptions.project
+
+    if(packageJson) {
+      // `actions` is not an option: it is the list of action files this
+      // package exposes, and is left for Discovery to read from `project`.
+      const {actions: _, ...projectOptions} = packageJson
+
+      allOptions.push({source: "packageJson", options: projectOptions})
+    }
+
     // Then the config file, if the options specified a config file
-    const useConfig =
-      entryOptions?.config ||
-      packageJson?.config ||
-      environmentVariables?.config
+    // Entry options arrive wrapped as {value, source}; the environment and
+    // package.json give bare values. The most specific source wins.
+    const configPath =
+      entryOptions.config?.value ||
+      environmentVariables.config ||
+      packageJson?.config
 
-    if(useConfig) {
-      const configFile =
-        packageJson?.config
-          ? new FileObject(packageJson.config)
-          : entryOptions.config?.value
-            ? new FileObject(entryOptions.config.value)
-            : environmentVariables?.config
-              ? new FileObject(environmentVariables.config)
-              : null
-
-      if(!configFile)
-        throw Sass.new("No config file specified")
-
+    if(configPath) {
+      const configFile = new FileObject(configPath)
       const configObject = await configFile.loadData()
+
+      // A profile may be named by any source, in the same order.
       const subConfigName =
-        entryOptions?.sub ||
-        packageJson?.sub ||
-        environmentVariables?.sub
+        entryOptions.sub?.value ||
+        environmentVariables.sub ||
+        packageJson?.sub
 
-      // If we didn't specify a subconfiguration, let's just remove
-      // it so it doesn't pollute anything.
-      if(!subConfigName)
-        delete configObject.sub
-
-      const finalConfig = subConfigName?.value
-        ? this.#resolveSubconfigs(configObject, subConfigName.value)
+      const finalConfig = subConfigName
+        ? this.#resolveSubconfigs(configObject, subConfigName)
         : configObject
+
+      // The profile list has done its job; only the chosen name, recorded by
+      // whichever source supplied it, belongs in the options.
+      delete finalConfig.sub
 
       allOptions.push({source: "config", options: finalConfig})
     }
 
+    allOptions.push({source: "environment", options: environmentVariables})
     allOptions.push({source: "entry", options: entryOptions})
 
     return allOptions
@@ -317,6 +371,70 @@ export default class Configuration {
     }
 
     return environmentVariables
+  }
+
+  /**
+   * Settle exclusive pairs (`language`/`parser`, `format`/`formatter`)
+   * across sources. The two options of a pair are two ways of answering one
+   * question, so a more specific source that gives either one replaces
+   * whatever a softer source gave for the pair. A single source giving both
+   * is left alone, to be reported as an error.
+   *
+   * This operation removes the overridden options in place.
+   *
+   * @param {object[]} allOptions - All options, softest source first.
+   * @param {string} source - The environment BeDoc is running in.
+   * @returns {string[]} A warning for each option that was overridden.
+   */
+  #resolveExclusiveOptions(allOptions, source) {
+    const labels = {
+      packageJson: "package.json",
+      config: "the config file",
+      environment: "the environment",
+      entry: source === Environment.CLI ? "the command line" : "the options given",
+    }
+    const warnings = []
+    const given = (layer, key) => {
+      const option = layer.options?.[key]
+
+      if(layer.source !== "entry")
+        return Boolean(option)
+
+      return Boolean(option?.value) && option.source !== "default"
+    }
+
+    for(const [key, param] of Object.entries(ConfigurationParameters)) {
+      const partner = param.exclusiveOf
+
+      // Each pair is declared from both sides; settle it once.
+      if(!partner || key > partner)
+        continue
+
+      allOptions.forEach((layer, index) => {
+        const mine = [key, partner].filter(option => given(layer, option))
+
+        if(mine.length !== 1)
+          return
+
+        const [winner] = mine
+        const loser = winner === key ? partner : key
+        const softer = allOptions
+          .slice(0, index)
+          .filter(lower => given(lower, loser))
+
+        if(softer.length === 0)
+          return
+
+        softer.forEach(lower => delete lower.options[loser])
+
+        warnings.push(
+          `\`${winner}\` from ${labels[layer.source]} overrides ` +
+          `\`${loser}\` from ${labels[softer.at(-1).source]}`,
+        )
+      })
+    }
+
+    return warnings
   }
 
   /**
@@ -379,17 +497,28 @@ export default class Configuration {
    */
   #fixOptionValues(options) {
     for(const [key, param] of Object.entries(ConfigurationParameters)) {
-      // If the options passed includes this configuration parameter
-      if(options[key]) {
-        if(typeof options[key] === "string" && param.type !== "string") {
-          switch(param.type.toString()) {
-            case "boolean":
-            case "number":
-              options[key] = JSON5.parse(options[key])
-              break
-          }
-        }
+      const value = options[key]
+
+      // Only strings need fixing: the command line, the environment and
+      // hand-written config all deliver numbers and booleans as text.
+      if(typeof value !== "string" || param.type.matches(value))
+        continue
+
+      let parsed
+
+      try {
+        parsed = JSON5.parse(value)
+      } catch {
+        parsed = undefined
       }
+
+      if(!param.type.matches(parsed)) {
+        throw new TypeError(
+          `Option \`${key}\` must be of type ${param.type}, got \`${value}\``,
+        )
+      }
+
+      options[key] = parsed
     }
   }
 }
