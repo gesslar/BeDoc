@@ -35,6 +35,6 @@
   // relative to the directory you run BeDoc from (the repo root here).
   input: ["examples/source/lpc/*.c"],
 
-  // Where the rendered docs land. The directory must already exist.
+  // Where the rendered docs land. The directory is created if it is missing.
   output: "examples/output/markdown",
 }

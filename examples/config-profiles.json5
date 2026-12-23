@@ -21,6 +21,10 @@
 // Run a named profile:
 //   node src/cli.js --config examples/config-profiles.json5 --sub wikitext
 //   node src/cli.js --config examples/config-profiles.json5 --sub lua
+//
+// The profile name may also come from the environment (BEDOC_SUB=lua) or from
+// the `bedoc` section of package.json ("sub": "lua"). When more than one names
+// a profile, `--sub` wins, then BEDOC_SUB, then package.json.
 // ─────────────────────────────────────────────────────────────────────────
 {
   // ── Shared defaults (every profile inherits these) ──────────────────────
