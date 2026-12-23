@@ -1,0 +1,6 @@
+# Keep text files as LF in every checkout, whatever the platform. The example
+# parsers and their tests read these files byte for byte.
+* text=auto eol=lf
+
+# Stored with CRLF; leave it exactly as it is.
+LICENSE.txt -text
