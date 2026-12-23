@@ -53,6 +53,11 @@ export default class Discovery {
       : null
 
     if(mock) {
+      // The mock directory stands in for every place installed actions are
+      // found. Everything else about discovery works as it does without it.
+      if(!await mock.exists)
+        throw Sass.new(`Mock directory \`${mock.path}\` does not exist`)
+
       glog.debug("Discovering mock actions in %o", 2, mock.path)
 
       const {files: formatters} = await mock.glob("bedoc-*-formatter.js")
@@ -64,9 +69,10 @@ export default class Discovery {
 
       glog.debug("Looking for actions in project's package.json", 2)
       if(options.project) {
-        const exported = (options.project.actions || [])
-          .map(m => new FileObject(m, options.basePath))
-          .flat()
+        const exported = await this.#exposedActions(
+          options.project.actions || [],
+          options.basePath,
+        )
 
         glog.debug("Found %o modules in project's package.json", 2, exported.length)
         glog.debug("Found modules in project's package.json: %o", 2, exported)
@@ -146,9 +152,7 @@ export default class Discovery {
           if(!actions || !Array.isArray(actions))
             continue
 
-          const moduleFileObjects = actions.map(f => new FileObject(f, dir))
-          const actionObjects = await Data.asyncFilter(
-            moduleFileObjects, f => f.exists)
+          const actionObjects = await this.#exposedActions(actions, dir)
 
           glog.debug("Discovered %o modules from package.json file: %o", 2,
             actions.length,
@@ -191,6 +195,36 @@ export default class Discovery {
     }
 
     return loaded
+  }
+
+  /**
+   * Resolve the action files a package exposes through `bedoc.actions`.
+   * A listed file that does not exist can never be the action that is
+   * selected, so it is skipped with a warning rather than stopping the run.
+   *
+   * @param {Array<string>} actions - The paths listed in `bedoc.actions`
+   * @param {DirectoryObject} dir - The package's directory
+   * @returns {Promise<Array<FileObject>>} The action files that exist
+   */
+  async #exposedActions(actions, dir) {
+    const found = []
+
+    for(const action of actions) {
+      const file = new FileObject(action, dir)
+
+      if(await file.exists) {
+        found.push(file)
+
+        continue
+      }
+
+      this.#glog.warn(
+        `Skipping action \`${action}\`: it is listed in \`bedoc.actions\` of ` +
+        `${new FileObject("package.json", dir).path}, but ${file.path} does not exist`,
+      )
+    }
+
+    return found
   }
 
   /**
