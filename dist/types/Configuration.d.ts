@@ -3,8 +3,11 @@ export default class Configuration {
         options: any;
         source: any;
     }): Promise<{
+        warnings?: string[];
+        project?: any;
         status: string;
         validated: boolean;
+        basePath: any;
     }>;
     #private;
 }

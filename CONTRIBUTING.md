@@ -15,6 +15,7 @@ Thank you for considering contributing to BeDoc! This document outlines the proc
   - [Code Style](#code-style)
   - [Commit Messages](#commit-messages)
   - [Pull Requests](#pull-requests)
+  - [Testing](#testing)
 - [Setting Up Your Environment](#setting-up-your-environment)
 
 ---
@@ -96,6 +97,45 @@ feat(parser): add support for async hooks
 - Ensure all checks pass (e.g., linting, tests).
 - Keep pull requests focused; avoid unrelated changes.
 
+### Testing
+
+Tests use Node's built-in test runner; there is nothing extra to install.
+
+```bash
+npm test                # run everything
+npm run test:coverage   # the same, with a coverage report
+node --test test/Configuration.test.js   # one file
+```
+
+The suite lives in `test/`:
+
+| File | Covers |
+| --- | --- |
+| `Configuration.test.js` | Option sources, their precedence, profiles, type conversion, `exclude` |
+| `Discovery.test.js` | Finding actions in a mock directory, `node_modules`, and the current package |
+| `Conveyor.test.js` | The per-file read → parse → validate → format → write pipeline |
+| `BeDoc.test.js` | Building a BeDoc instance, action selection, hooks, `processFiles` |
+| `CLIOutput.test.js` | Progress rendering, glyph sets, colour |
+| `constants.test.js` | The frozen constants and the action schema |
+| `cli.test.js`, `cli.options.test.js` | The `bedoc` command end to end |
+| `examples.test.js` | The example configs and engines under `examples/` |
+
+`test/helpers.js` holds what the tests share: temp directories that clean up
+after themselves, small generated parser and formatter modules
+(`parserSource()`, `formatterSource()`), a ready-made temp project
+(`project()`), and `bedoc()` for running the CLI in a child process.
+
+A few conventions:
+
+- **Tests must pass on Windows as well as Linux and macOS.** Build paths with
+  `node:path`, and don't assume `/` separators or a POSIX npm layout.
+- **Keep your own environment out.** Tests clear `BEDOC_*` variables; set the
+  ones a test needs explicitly and let the helper restore them.
+- **A known gap is a `todo` test.** If you find behaviour that is wrong but
+  can't fix it in the same change, write the test for the intended behaviour
+  and pass `{todo: "why"}`. It runs and reports without failing the suite, and
+  becomes a regression test when the `todo` is removed.
+
 ---
 
 ## Setting Up Your Environment
@@ -114,7 +154,7 @@ feat(parser): add support for async hooks
 
 3. Use the following tools:
 
-   - **Node.js** (v18 or later).
+   - **Node.js** (v24 or later).
    - **ESLint** for linting.
    - Your preferred editor (VS Code recommended).
 

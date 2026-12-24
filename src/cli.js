@@ -45,6 +45,22 @@ void (async() => {
       const defaultValue = parameter.default
 
       program.option(arg, description, defaultValue)
+
+      // Commander quietly keeps the last value of a repeated option; say so
+      // instead, since the earlier values would otherwise vanish.
+      let given = false
+
+      program.on(`option:${name}`, () => {
+        if(given) {
+          const hint = name === "input" || name === "exclude"
+            ? "; separate several patterns with commas"
+            : ""
+
+          program.error(`error: option '--${name}' may only be given once${hint}`)
+        }
+
+        given = true
+      })
     }
 
     // Add version option last
@@ -76,7 +92,10 @@ void (async() => {
     // the logger — consumes this single validated config object.
     const prjPath = new DirectoryObject()
     const prjPkJsonFile = new FileObject("package.json", prjPath)
-    const prjPkjJson = await prjPkJsonFile.loadData()
+    // A package.json is optional; BeDoc only reads its `bedoc` section.
+    const prjPkjJson = await prjPkJsonFile.exists
+      ? await prjPkJsonFile.loadData()
+      : null
     const pkjBedoc = prjPkjJson?.bedoc ?? {}
 
     const config = await BeDoc.resolveConfig({

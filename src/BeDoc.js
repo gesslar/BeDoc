@@ -1,16 +1,23 @@
-import {Contract} from "@gesslar/negotiator"
-import {Data, Sass, Tantrum} from "@gesslar/toolkit"
+import {Contract, Schemer} from "@gesslar/negotiator"
+import {Data, FileObject, Glog, Sass, Tantrum} from "@gesslar/toolkit"
 import {hrtime} from "node:process"
+import {fileURLToPath} from "node:url"
 
 import Configuration from "./Configuration.js"
 import Conveyor from "./Conveyor.js"
 import Discovery from "./Discovery.js"
+import Environment from "./Environment.js"
+import Schema from "./Schema.js"
 
 /**
- * @import {DirectoryObject, FileObject, Glog} from "@gesslar/toolkit"
+ * @import {DirectoryObject} from "@gesslar/toolkit"
+ * @typedef {InstanceType<typeof import("@gesslar/toolkit").Glog>} GlogInstance
  */
 
 export default class BeDoc {
+  /** The validator for the bundled action schema, loaded on first use. */
+  static #bundledValidator
+
   #glog
   #options
   #actionDefs
@@ -37,10 +44,10 @@ export default class BeDoc {
    *
    * @param {object} args
    * @param {object} args.options - The raw options (with sources) to resolve
-   * @param {string} args.source - The environment BeDoc is running in
+   * @param {string} [args.source] - The environment BeDoc is running in; defaults to Environment.NPM
    * @returns {Promise<object>} The validated configuration object
    */
-  static async resolveConfig({options, source}) {
+  static async resolveConfig({options, source = Environment.NPM}) {
     const config = new Configuration()
 
     return await config.validate({options, source})
@@ -55,19 +62,25 @@ export default class BeDoc {
    * `source` and BeDoc resolves them itself, so any environment can construct a
    * BeDoc in a single call.
    *
-   * @param {object} args
+   * Only `options` (or `config`) is needed. The logger and the action schema
+   * validator are created here when they are not supplied.
+   *
+   * @param {object} [args]
    * @param {object} [args.config] - Pre-validated configuration (see resolveConfig)
    * @param {object} [args.options] - Raw options to resolve, if config is absent
-   * @param {string} [args.source] - The environment BeDoc is running in
+   * @param {string} [args.source] - The environment BeDoc is running in; defaults to Environment.NPM
    * @param {DirectoryObject} [args.basePath] - The project base path
-   * @param {Glog} args.glog - The Glog logger instance
-   * @param {Function} args.validateBeDocSchema - The action schema validator
-   * @param {object} args.cliOutput - The CLI output instance
-   * @returns {Promise<BeDoc>} A new instance of BeDoc
+   * @param {GlogInstance} [args.glog] - The logger; defaults to a Glog named "BeDoc"
+   * @param {Function} [args.validateBeDocSchema] - The action schema validator; defaults to one built from the bundled schema
+   * @param {object} [args.cliOutput] - The CLI output instance
+   * @returns {Promise<BeDoc|{status: string, message: string}>} A new BeDoc, or a failure object when no parser/formatter pair matches
    */
   static async new({
     config, options, source, basePath, glog, validateBeDocSchema, cliOutput
-  }) {
+  } = {}) {
+    glog ??= new Glog().withName("BeDoc")
+    validateBeDocSchema ??= await BeDoc.#loadBundledValidator()
+
     const resolved = config ?? await BeDoc.resolveConfig({options, source})
     const base = basePath ?? resolved.basePath ?? options?.basePath
 
@@ -90,10 +103,24 @@ export default class BeDoc {
   }
 
   /**
+   * Load the validator for the action schema that ships with BeDoc. The
+   * schema is read once and shared by every instance that needs it.
+   *
+   * @returns {Promise<Function>} The action schema validator
+   */
+  static #loadBundledValidator() {
+    BeDoc.#bundledValidator ??= Schemer.fromFile(new FileObject(
+      fileURLToPath(new URL(`../${Schema.local}`, import.meta.url)),
+    ))
+
+    return BeDoc.#bundledValidator
+  }
+
+  /**
    * Apply validated configuration to this instance.
    *
    * @param {object} config - The validated configuration object
-   * @param {Glog} glog - The Glog logger instance
+   * @param {GlogInstance} glog - The Glog logger instance
    * @param {Function} validateBeDocSchema - The action schema validator
    */
   #configure({config, glog, validateBeDocSchema}) {
@@ -107,6 +134,8 @@ export default class BeDoc {
 
     if(config.status === "error")
       throw Tantrum.new("BeDoc configuration failed", config.errors)
+
+    config.warnings?.forEach(warning => glog.warn(warning))
 
     glog.debug("Creating new BeDoc instance with options: `%o`", 4, config)
 
@@ -222,7 +251,7 @@ export default class BeDoc {
   }
 
   async #setupHooks() {
-    /** @type {Glog} */
+    /** @type {GlogInstance} */
     const glog = this.#glog
 
     if(!this.#options.hooks)

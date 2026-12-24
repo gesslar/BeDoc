@@ -49,31 +49,70 @@ npm i -D @gesslar/bedoc
 
 ## Quick Start
 
-Here’s how to use BeDoc programmatically:
+### From the command line
+
+Name the language of your sources and the format you want, and BeDoc finds an
+installed parser and formatter to match:
+
+```bash
+bedoc --language lpc --format markdown --input "src/**/*.c" --output docs
+```
+
+Or point it straight at a parser and a formatter:
+
+```bash
+bedoc --parser ./my-parser.js --formatter ./my-formatter.js \
+  --input "src/**/*.c" --output docs
+```
+
+The two styles mix: name one file and let BeDoc find the other
+(`--parser ./my-parser.js --format markdown`).
+
+The same options can live in a config file (`bedoc --config bedoc.json5`), in
+a `bedoc` section of your `package.json`, or in `BEDOC_*` environment
+variables. Run `bedoc --help` for the full list.
+
+### From your own code
 
 ```javascript
 import BeDoc from "@gesslar/bedoc"
 
-// Initialize BeDoc with your configuration
-const docGenerator = new BeDoc({
-  input: './src',
-  output: './docs',
-  format: 'markdown',
-});
+const bedoc = await BeDoc.new({
+  options: {
+    language: "lpc",
+    format: "markdown",
+    input: "src/**/*.c",
+    output: "docs",
+  },
+})
 
-// Generate documentation
-(async () => {
-  try {
-    await docGenerator.generate();
-    console.log('Documentation generated successfully!');
-  } catch (error) {
-    console.error('Error generating documentation:', error);
-  }
-})();
+// When no parser/formatter pair matches, `new` returns a
+// {status: "fail", message} object instead of a BeDoc.
+if(!(bedoc instanceof BeDoc))
+  throw new Error(bedoc.message)
+
+const result = await bedoc.processFiles()
+
+for(const {output} of result.succeeded)
+  console.log("Wrote", output.path)
+
+for(const {warning} of result.warned)
+  console.warn(warning)
+
+for(const {input, error} of result.errored)
+  console.error(input.path, error.message)
 ```
 
+`options` is all `BeDoc.new` needs. It also accepts:
+
+| Argument | Default | Purpose |
+| --- | --- | --- |
+| `glog` | a [Glog](https://github.com/gesslar/toolkit) named `BeDoc` | Where BeDoc logs. Pass your own to control naming, colours or level. |
+| `validateBeDocSchema` | built from the schema bundled with BeDoc | Validates each action's terms. |
+| `source` | `Environment.NPM` | Which entry point is calling. |
+
 For detailed usage instructions and examples, visit the website:
-👉 **[BeDoc Documentation](https://bedoc.gesslar.dev/)**
+👉 **[BeDoc Documentation](https://bedoc.gesslar.io/)**
 
 ---
 
@@ -97,7 +136,6 @@ licenses:
 | [@gesslar/negotiator](https://github.com/gesslar/Negotiator) | 0BSD |
 | [@gesslar/toolkit](https://github.com/gesslar/toolkit) | 0BSD |
 | [commander](https://github.com/tj/commander.js) | MIT |
-| [error-stack-parser](https://github.com/stacktracejs/error-stack-parser) | MIT |
 
 ---
 

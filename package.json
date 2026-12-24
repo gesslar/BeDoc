@@ -4,8 +4,8 @@
   "description": "Pluggable documentation engine for any language and format",
   "publisher": "gesslar",
   "author": "gesslar",
-  "license": "Unlicense",
-  "main": "./src/core/Core.js",
+  "license": "0BSD",
+  "main": "./src/BeDoc.js",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gesslar/BeDoc.git"
@@ -15,12 +15,12 @@
   },
   "exports": {
     ".": {
-      "import": "./src/core/Core.js",
-      "types": "./dist/types/core/Core.d.ts"
+      "import": "./src/BeDoc.js",
+      "types": "./dist/types/BeDoc.d.ts"
     },
     "./BeDoc": {
-      "import": "./src/core/Core.js",
-      "types": "./dist/types/core/Core.d.ts"
+      "import": "./src/BeDoc.js",
+      "types": "./dist/types/BeDoc.d.ts"
     },
     "./*": {
       "import": "./src/*",
@@ -28,13 +28,14 @@
     }
   },
   "type": "module",
-  "types": "dist/types/index.d.ts",
+  "types": "dist/types/BeDoc.d.ts",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "update": "npx npm-check-updates -u && npm install",
+    "test:coverage": "node --test --experimental-test-coverage test/*.test.js",
+    "update": "npx -y npm-check-updates -u && npm install",
     "lint": "npx eslint .",
     "lint:fix": "npx eslint . --fix",
     "pr": "gt submit -p --ai",
@@ -47,8 +48,7 @@
     "@gesslar/colours": "^1.0.0",
     "@gesslar/negotiator": "^1.0.0",
     "@gesslar/toolkit": "^6.0.3",
-    "commander": "^15.0.0",
-    "error-stack-parser": "^2.1.4"
+    "commander": "^15.0.0"
   },
   "devDependencies": {
     "@gesslar/uglier": "^2.4.1",
@@ -68,5 +68,9 @@
     "language",
     "format",
     "hooks"
-  ]
+  ],
+  "allowScripts": {
+    "@gesslar/toolkit@5.9.1": true,
+    "@gesslar/toolkit@6.0.4": true
+  }
 }
