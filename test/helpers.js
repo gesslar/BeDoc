@@ -278,9 +278,10 @@ export function project(t, extra = {}) {
  * @param {string} [o.cwd] - Working directory; the repo root by default.
  * @param {Record<string, string>} [o.env] - Extra environment variables.
  * @param {boolean} [o.tty] - Pretend stdout is a TTY.
+ * @param {string} [o.input] - Text to feed to standard input.
  * @returns {object} The spawn result, plus `log` (stdout + stderr).
  */
-export function bedoc(args, {cwd=ROOT, env={}, tty=false} = {}) {
+export function bedoc(args, {cwd=ROOT, env={}, tty=false, input} = {}) {
   const childEnv = {...process.env, NO_COLOR: "1", ...env}
 
   delete childEnv.FORCE_COLOR
@@ -294,7 +295,7 @@ export function bedoc(args, {cwd=ROOT, env={}, tty=false} = {}) {
 
   const preload = tty ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []
   const result = spawnSync(process.execPath, [...preload, CLI, ...args], {
-    cwd, env: childEnv, encoding: "utf8", timeout: 30000,
+    cwd, env: childEnv, encoding: "utf8", timeout: 30000, input,
   })
 
   assert.ifError(result.error)

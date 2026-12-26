@@ -82,9 +82,16 @@ export default class Configuration {
         )
     }
 
+    // A required option is also answered by its exclusive partner: the pair
+    // is two ways of answering one question.
+    const answered = key =>
+      Boolean(finalOptions[ConfigurationParameters[key].exclusiveOf])
+
     // Check for mandatory values
     for(const [key, {required}] of Object.entries(ConfigurationParameters)) {
-      if(required && !orderedSections.find(s => s.key === key))
+      const present = orderedSections.find(s => s.key === key)
+
+      if(required && !present && !answered(key))
         throw new SyntaxError(`Missing mandatory key \`${key}\``)
     }
 
@@ -101,7 +108,7 @@ export default class Configuration {
       const {required, path} = param
 
       if(nothing) {
-        if(required === true)
+        if(required === true && !answered(key))
           throw new SyntaxError(`Option \`${key}\` is required`)
         else
           continue
@@ -133,7 +140,9 @@ export default class Configuration {
 
       // Additional path validation if needed
       if(path && !nothing) {
-        const {mustExist, type: pathType} = path
+        const {mustExist} = path
+        const {type: pathType, option: varied} =
+          this.#pathType(path, finalOptions)
 
         // Each input pattern is resolved against the base directory via
         // DirectoryObject's glob, leaving out anything `exclude` matches.
@@ -154,6 +163,19 @@ export default class Configuration {
 
           continue
         } else {
+          // A softer source may still name the directory that a run over
+          // many files writes into.
+          if(
+            varied &&
+            pathType === FS.fdType.FILE &&
+            await new DirectoryObject(value).exists.catch(() => false)
+          ) {
+            throw new SyntaxError(
+              `Option \`${key}\` names a file when \`${varied}\` is set, ` +
+              `but \`${value}\` is a directory`,
+            )
+          }
+
           if(mustExist === true) {
             finalOptions[key] = pathType === FS.fdType.FILE
               ? new FileObject(value)
@@ -171,6 +193,25 @@ export default class Configuration {
       ...(warnings.length > 0 ? {warnings} : {}),
       ...finalOptions,
     }
+  }
+
+  /**
+   * Work out whether a path option names a file or a directory. An option
+   * may declare, under `with`, another option that changes the answer when
+   * it is set.
+   *
+   * @param {object} path - The option's path declaration.
+   * @param {object} options - The options settled so far.
+   * @returns {{type: string, option?: string}} The path type, and the option
+   *   that changed it, if one did.
+   */
+  #pathType(path, options) {
+    for(const [option, variant] of Object.entries(path.with ?? {})) {
+      if(options[option])
+        return {type: variant.type, option}
+    }
+
+    return {type: path.type}
   }
 
   /**
@@ -384,8 +425,8 @@ export default class Configuration {
   }
 
   /**
-   * Settle exclusive pairs (`language`/`parser`, `format`/`formatter`)
-   * across sources. The two options of a pair are two ways of answering one
+   * Settle exclusive pairs (`language`/`parser`, `format`/`formatter`,
+   * `input`/`stdin`, `output`/`stdout`) across sources. The two options of a pair are two ways of answering one
    * question, so a more specific source that gives either one replaces
    * whatever a softer source gave for the pair. A single source giving both
    * is left alone, to be reported as an error.
@@ -408,9 +449,10 @@ export default class Configuration {
       const option = layer.options?.[key]
 
       if(layer.source !== "entry")
-        return Boolean(option)
+        return Boolean(this.#coerce(key, option))
 
-      return Boolean(option?.value) && option.source !== "default"
+      return option?.source !== "default" &&
+        Boolean(this.#coerce(key, option?.value))
     }
 
     for(const [key, param] of Object.entries(ConfigurationParameters)) {
@@ -447,6 +489,9 @@ export default class Configuration {
           return
 
         softer.forEach(lower => delete lower.options[loser])
+
+        if(ConfigurationParameters[winner].quietOverride)
+          return
 
         warnings.push(
           `\`${winner}\` from ${labels[layer.source]} overrides ` +
@@ -520,26 +565,43 @@ export default class Configuration {
     for(const [key, param] of Object.entries(ConfigurationParameters)) {
       const value = options[key]
 
-      // Only strings need fixing: the command line, the environment and
-      // hand-written config all deliver numbers and booleans as text.
-      if(typeof value !== "string" || param.type.matches(value))
+      if(typeof value !== "string")
         continue
 
-      let parsed
+      const read = this.#coerce(key, value)
 
-      try {
-        parsed = JSON5.parse(value)
-      } catch {
-        parsed = undefined
-      }
-
-      if(!param.type.matches(parsed)) {
+      if(read === undefined) {
         throw new TypeError(
           `Option \`${key}\` must be of type ${param.type}, got \`${value}\``,
         )
       }
 
-      options[key] = parsed
+      options[key] = read
+    }
+  }
+
+  /**
+   * Read a value as its option's declared type. Only strings need reading:
+   * the command line, the environment and hand-written config all deliver
+   * numbers and booleans as text.
+   *
+   * @param {string} key - The option name.
+   * @param {unknown} value - The value as a source gave it.
+   * @returns {unknown} The value, parsed when it was text for another type;
+   *   undefined when the text cannot be read as that type.
+   */
+  #coerce(key, value) {
+    const {type} = ConfigurationParameters[key]
+
+    if(typeof value !== "string" || type.matches(value))
+      return value
+
+    try {
+      const parsed = JSON5.parse(value)
+
+      return type.matches(parsed) ? parsed : undefined
+    } catch {
+      return undefined
     }
   }
 }

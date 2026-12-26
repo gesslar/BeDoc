@@ -121,17 +121,27 @@ void (async() => {
 
     if(!(bedoc instanceof BeDoc)) {
       if(Data.isPlainObject(bedoc)) {
+        // With `stdout` a caller is waiting on a result, so having none to
+        // give is a failure, reported away from the result stream.
+        if(config.stdout) {
+          Term.error(bedoc.message)
+          process.exit(1)
+        }
+
         Term.info(bedoc.message)
         process.exit(0)
       }
     }
 
-    if(Term.isInteractive)
+    // Standard output is the result's alone under `stdout`.
+    const interactive = Term.isInteractive && !config.stdout
+
+    if(interactive)
       Term.altScreen()
 
     const result = await bedoc.processFiles()
 
-    if(Term.isInteractive)
+    if(interactive)
       Term.mainScreen()
 
     cliOutput.render(false)

@@ -5,6 +5,7 @@ import process from "node:process"
 import {describe, test} from "node:test"
 
 import CLIOutput from "../src/CLIOutput.js"
+import StandardInput from "../src/StandardInput.js"
 import {ROOT} from "./helpers.js"
 
 const base = new DirectoryObject(ROOT)
@@ -55,9 +56,10 @@ function glyphs(t, set) {
  * @param {boolean} [o.interactive] - Whether the terminal is interactive.
  * @param {boolean} [o.color] - Whether the terminal has colour.
  * @param {"unicode"|"ascii"} [o.set] - The glyph set.
+ * @param {boolean} [o.stdout] - Whether standard output carries the result.
  * @returns {object} The output, its files, and helpers to drive it.
  */
-function harness(t, {terse=false, interactive=false, color=false, set="unicode"} = {}) {
+function harness(t, {terse=false, interactive=false, color=false, set="unicode", stdout=false} = {}) {
   const writes = []
   const disposers = []
   const on = Notify.on.bind(Notify)
@@ -76,7 +78,7 @@ function harness(t, {terse=false, interactive=false, color=false, set="unicode"}
   t.mock.getter(Term, "hasColor", () => color)
   glyphs(t, set)
 
-  const cli = new CLIOutput({config: {basePath: base, terse}})
+  const cli = new CLIOutput({config: {basePath: base, terse, stdout}})
   const file = new FileObject(IN, base)
   const output = new FileObject(OUT, base)
 
@@ -356,5 +358,32 @@ describe("CLIOutput rendering", () => {
 
     assert.equal(writes.length, 1)
     assert.ok(!writes[0].includes("\x1b[2J"))
+  })
+})
+
+describe("CLIOutput standard streams", () => {
+  test("standard input is shown by name, wherever the base path is", t => {
+    const {render} = harness(t, {terse: true})
+    const output = new FileObject(join("docs", "piped.md"), base)
+
+    Notify.emit("conveyor-start", [{file: new StandardInput(), output}])
+
+    assert.deepEqual(render().slice(2), [
+      "╭▸□ Input <stdin>",
+      `╰▸□ Output ${join("docs", "piped.md")}`,
+      "",
+    ])
+  })
+
+  test("draws nothing when standard output carries the result", t => {
+    const {render, stage, size, writes} = harness(t, {stdout: true, interactive: true})
+
+    stage("read", "active")
+    size("input", 10)
+    stage("write", "done")
+    size("output", 20)
+
+    assert.deepEqual(writes, [])
+    assert.deepEqual(render(), [""])
   })
 })

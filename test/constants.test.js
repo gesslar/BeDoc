@@ -102,7 +102,7 @@ describe("ConfigurationParameters", () => {
     assert.deepEqual(Object.keys(ConfigurationParameters).sort(), [
       "config", "debug", "debugLevel", "exclude", "format", "formatter",
       "hookTimeout", "hooks", "input", "language", "maxConcurrent", "mock",
-      "output", "parser", "sub", "terse",
+      "output", "parser", "stdin", "stdout", "sub", "terse",
     ])
   })
 
@@ -131,7 +131,9 @@ describe("ConfigurationParameters", () => {
   test("exclusive options point at each other", () => {
     const pairs = entries.filter(([, param]) => param.exclusiveOf)
 
-    assert.deepEqual(pairs.map(([key]) => key).sort(), ["format", "formatter", "language", "parser"])
+    assert.deepEqual(pairs.map(([key]) => key).sort(), [
+      "format", "formatter", "input", "language", "output", "parser", "stdin", "stdout",
+    ])
 
     for(const [key, param] of pairs)
       assert.equal(ConfigurationParameters[param.exclusiveOf].exclusiveOf, key)
@@ -167,7 +169,19 @@ describe("ConfigurationParameters", () => {
       debug: false,
       debugLevel: 0,
       terse: false,
+      stdin: false,
+      stdout: false,
     })
+  })
+
+  test("output names a file when stdin is set", () => {
+    assert.deepEqual(ConfigurationParameters.output.path.with, {stdin: {type: "file"}})
+  })
+
+  test("only the stream switches override quietly", () => {
+    const quiet = entries.filter(([, param]) => param.quietOverride).map(([key]) => key)
+
+    assert.deepEqual(quiet, ["stdin", "stdout"])
   })
 
   test("priority keys are real options", () => {

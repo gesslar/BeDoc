@@ -1,6 +1,6 @@
 import {Contract, Schemer} from "@gesslar/negotiator"
 import {Data, FileObject, Glog, Sass, Tantrum} from "@gesslar/toolkit"
-import {hrtime} from "node:process"
+import process, {hrtime} from "node:process"
 import {fileURLToPath} from "node:url"
 
 import Configuration from "./Configuration.js"
@@ -8,6 +8,7 @@ import Conveyor from "./Conveyor.js"
 import Discovery from "./Discovery.js"
 import Environment from "./Environment.js"
 import Schema from "./Schema.js"
+import StandardInput from "./StandardInput.js"
 
 /**
  * @import {DirectoryObject} from "@gesslar/toolkit"
@@ -127,7 +128,9 @@ export default class BeDoc {
     this.#glog = glog
     this.#validateBeDocSchema = validateBeDocSchema
 
-    if(config.debug && config.debugLevel > 0)
+    // Debug lines print to standard output, which `stdout` keeps for the
+    // result alone.
+    if(config.debug && config.debugLevel > 0 && !config.stdout)
       glog.withLogLevel(config.debugLevel)
     else
       glog.withLogLevel(0)
@@ -291,12 +294,29 @@ export default class BeDoc {
     return this
   }
 
+  /**
+   * Writes the finished result to standard output, waiting until it has been
+   * handed over.
+   *
+   * @param {string} text - The result.
+   * @returns {Promise<undefined>}
+   */
+  async #emit(text) {
+    if(!text)
+      return
+
+    await new Promise((resolve, reject) => {
+      process.stdout.write(text, error => error ? reject(error) : resolve())
+    })
+  }
+
   async processFiles() {
     const glog = this.#glog
 
     glog.debug("Starting file processing with conveyor", 1)
 
-    const {input, output, maxConcurrent} = this.#options
+    const {output, maxConcurrent, stdin, stdout} = this.#options
+    const input = stdin ? [new StandardInput()] : this.#options.input
 
     if(!input?.length)
       throw Sass.new("No input files specified")
@@ -308,6 +328,7 @@ export default class BeDoc {
       hooks: this.#hooks,
       glog,
       output,
+      stdout,
       basePath: this.#basePath,
       cli: this.#cli
     })
@@ -315,6 +336,11 @@ export default class BeDoc {
     const processStart = hrtime.bigint()
     const processResult = await conveyor.convey(input, maxConcurrent)
     const processEnd = hrtime.bigint()
+
+    // One failure withholds everything: a partial result on standard output
+    // would look like a complete one.
+    if(stdout && processResult.errored.length === 0)
+      await this.#emit(processResult.succeeded.map(done => done.content).join(""))
 
     glog.debug("Conveyor complete", 1)
 

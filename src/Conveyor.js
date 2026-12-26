@@ -14,8 +14,16 @@ export default class Conveyor {
   /** An instance of CLIOutput @type {CLIOutput} */
   #cli
 
-  /** @type {DirectoryObject} */
+  /**
+   * Where results are written: a directory collects one file per source, a
+   * file is the destination itself.
+   *
+   * @type {DirectoryObject|FileObject}
+   */
   #output
+
+  /** When true, results are handed back for standard output, not written. */
+  #stdout
 
   /** @type {Contract} */
   #contract
@@ -30,6 +38,7 @@ export default class Conveyor {
     hooks,
     contract,
     output,
+    stdout,
     cli
   }) {
     this.#basePath = basePath
@@ -38,6 +47,7 @@ export default class Conveyor {
     this.#hooks = hooks
     this.#contract = contract
     this.#output = output
+    this.#stdout = Boolean(stdout)
     this.#cli = cli
   }
 
@@ -68,6 +78,9 @@ export default class Conveyor {
   /**
    * Processes files through the parser→formatter pipeline with concurrency.
    *
+   * Bound for standard output, nothing is written here: each succeeded entry
+   * carries its `content` instead, in the order the files were given.
+   *
    * @param {Array<FileObject>} files - List of files to process.
    * @param {number} [maxConcurrent] - Maximum number of files to process at a time.
    * @returns {Promise<object>} - Resolves with {succeeded, errored, warned}.
@@ -76,14 +89,17 @@ export default class Conveyor {
     const builder = new ActionBuilder(this)
     const runner = new ActionRunner(builder)
       .addSetup(async() => {
-        if(this.#output && !await this.#output.exists)
-          await this.#output.assureExists({recursive: true})
+        const folder = this.#output instanceof FileObject
+          ? this.#output.parent
+          : this.#output
+
+        if(folder && !await folder.exists)
+          await folder.assureExists({recursive: true})
       })
 
-    const destExtension = this.#formatter.meta.extension ?? "txt"
     const contexts = files.map(file => ({
       file,
-      output: new FileObject(`${file.module}.${destExtension}`, this.#output)
+      output: this.#destination(file),
     }))
 
     Notify.emit("conveyor-start", contexts)
@@ -91,6 +107,25 @@ export default class Conveyor {
     const settled = await runner.pipe(contexts, maxConcurrent)
 
     return this.#categorize(settled, files)
+  }
+
+  /**
+   * Works out where a file's result goes.
+   *
+   * @param {FileObject} file - The source file.
+   * @returns {FileObject|null} The destination; null when the result is
+   *   bound for standard output.
+   */
+  #destination(file) {
+    if(this.#stdout)
+      return null
+
+    if(this.#output instanceof FileObject)
+      return this.#output
+
+    const extension = this.#formatter.meta.extension ?? "txt"
+
+    return new FileObject(`${file.module}.${extension}`, this.#output)
   }
 
   // -- Pipeline activities --------------------------------------------------
@@ -183,7 +218,7 @@ export default class Conveyor {
     if(ctx.error)
       return ctx
 
-    const result = this.#output != null && ctx?.formatResult
+    const result = (this.#stdout || this.#output != null) && ctx?.formatResult
 
     if(result)
       return result
@@ -205,7 +240,10 @@ export default class Conveyor {
 
       const {formatResult: content, output} = ctx
 
-      await output.write(content)
+      // Standard output is written once every file has settled, so that
+      // it is either the whole result or nothing.
+      if(!this.#stdout)
+        await output.write(content)
 
       Notify.emit("update-data", {file: ctx.file, message: {kind: "output-size", value: Buffer.byteLength(content)}})
       this.#emitStage(ctx.file, "write", "done")
@@ -238,7 +276,9 @@ export default class Conveyor {
 
       switch(val?.status) {
         case "success":
-          succeeded.push({input: file, output: val.output})
+          succeeded.push(this.#stdout
+            ? {input: file, output: val.output, content: val.formatResult}
+            : {input: file, output: val.output})
           break
         case "warning":
           warned.push({input: file, warning: val.warning})

@@ -3,9 +3,11 @@ import {DirectoryObject, FileObject, Notify} from "@gesslar/toolkit"
 import assert from "node:assert/strict"
 import {existsSync, mkdirSync, readdirSync, readFileSync} from "node:fs"
 import {join} from "node:path"
+import {Readable} from "node:stream"
 import {describe, test} from "node:test"
 
 import Conveyor from "../src/Conveyor.js"
+import StandardInput from "../src/StandardInput.js"
 import {ACCEPTS, PROVIDES, tempDir, traced, writeFiles} from "./helpers.js"
 
 class Parser {
@@ -409,5 +411,104 @@ describe("Conveyor notifications", () => {
     await c.convey(files)
 
     assert.equal(updates.at(-1), "one.txt:write:error")
+  })
+})
+
+describe("Conveyor standard streams", () => {
+  test("standard input is read to its end, like a file", async() => {
+    const source = new StandardInput(Readable.from(["alpha\n", "beta\n"]))
+
+    assert.equal(await source.read(), "alpha\nbeta\n")
+    assert.equal(source.path, "<stdin>")
+    assert.equal(`${source}`, "<stdin>")
+  })
+
+  test("a file as output is the destination itself, and its folder is made", async t => {
+    const dir = tempDir(t)
+    const output = new FileObject(join(dir, "made", "doc.out"))
+    const {conveyor: c} = await conveyor(t, {}, {output})
+    const source = new StandardInput(Readable.from(["alpha\nbeta\n"]))
+    const {succeeded, errored} = await c.convey([source])
+
+    assert.deepEqual(errored, [])
+    assert.equal(succeeded[0].input, source)
+    assert.equal(succeeded[0].output, output)
+    assert.equal(readFileSync(output.path, "utf8"), "alpha,beta")
+    assert.deepEqual(readdirSync(join(dir, "made")), ["doc.out"])
+  })
+
+  test("a failure reading standard input names it", async t => {
+    const {conveyor: c} = await conveyor(t, {})
+    const broken = new Readable({read() {
+      this.destroy(new Error("Deliberate stream failure"))
+    }})
+    const {errored} = await c.convey([new StandardInput(broken)])
+
+    assert.equal(errored.length, 1)
+    traced(/Deliberate stream failure/)(errored[0].error)
+    traced(/Reading file <stdin>/)(errored[0].error)
+  })
+
+  test("bound for standard output, results are handed back and nothing is written", async t => {
+    const sources = {"one.txt": "alpha\nbeta", "two.txt": "gamma", "three.txt": "delta"}
+    const {conveyor: c, files, dir} = await conveyor(t, sources, {output: undefined, stdout: true})
+    const {succeeded, warned, errored} = await c.convey(files)
+
+    assert.deepEqual(warned, [])
+    assert.deepEqual(errored, [])
+    assert.deepEqual(succeeded.map(done => done.content), ["alpha,beta", "gamma", "delta"])
+    assert.deepEqual(succeeded.map(done => done.output), [null, null, null])
+    assert.deepEqual(readdirSync(dir).sort(), Object.keys(sources).sort())
+  })
+
+  test("results come back in the order given, whatever the concurrency", async t => {
+    const sources = Object.fromEntries(
+      Array.from({length: 12}, (_, i) => [`f${String(i).padStart(2, "0")}.txt`, `n${i}`]),
+    )
+
+    for(const maxConcurrent of [1, 3, 50]) {
+      const {conveyor: c, files} = await conveyor(t, sources, {output: undefined, stdout: true})
+      const {succeeded} = await c.convey(files, maxConcurrent)
+
+      assert.deepEqual(
+        succeeded.map(done => done.content),
+        Object.values(sources),
+        `maxConcurrent ${maxConcurrent}`,
+      )
+    }
+  })
+
+  test("a result written to a file carries no content", async t => {
+    const {conveyor: c, files} = await conveyor(t, {"one.txt": "alpha"})
+    const {succeeded} = await c.convey(files)
+
+    assert.ok(!("content" in succeeded[0]))
+  })
+
+  test("bound for standard output, a formatter that produces nothing is still a warning", async t => {
+    const {conveyor: c, files} = await conveyor(t, {"one.txt": "EMPTY"}, {output: undefined, stdout: true})
+    const {succeeded, warned} = await c.convey(files)
+
+    assert.deepEqual(succeeded, [])
+    assert.equal(warned[0].warning, `No output content for ${files[0].path}`)
+  })
+
+  test("bound for standard output, a failure is reported beside the results that worked", async t => {
+    const {conveyor: c, files} = await conveyor(
+      t, {"one.txt": "alpha", "two.txt": "THROW"}, {output: undefined, stdout: true},
+    )
+    const {succeeded, errored} = await c.convey(files)
+
+    assert.deepEqual(succeeded.map(done => done.content), ["alpha"])
+    assert.equal(errored.length, 1)
+  })
+
+  test("bound for standard output, the announced work has no destinations", async t => {
+    const {starts} = listen(t)
+    const {conveyor: c, files} = await conveyor(t, {"one.txt": "alpha"}, {output: undefined, stdout: true})
+
+    await c.convey(files)
+
+    assert.deepEqual(starts[0].map(ctx => ctx.output), [null])
   })
 })
