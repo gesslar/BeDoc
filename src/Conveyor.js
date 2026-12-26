@@ -1,5 +1,7 @@
-import {ActionBuilder, ActionRunner, ACTIVITY} from "@gesslar/actioneer"
+import {ActionBuilder, ActionHooks, ActionRunner, ACTIVITY} from "@gesslar/actioneer"
 import {DirectoryObject, FileObject, Notify, Sass} from "@gesslar/toolkit"
+
+import {ConfigurationParameters} from "./ConfigurationParameters.js"
 
 /**
  * @import {CLIOutput} from "./CLIOutput.js"
@@ -29,13 +31,37 @@ export default class Conveyor {
   #contract
 
   #hooks
+
+  /** How long one hook may run, in milliseconds. */
+  #hookTimeout
+
   #basePath
 
+  /**
+   * Builds a conveyor for one parser and formatter pair. Only the two
+   * actions and their contract are needed; everything else has a default.
+   *
+   * @param {object} args - The conveyor's parts.
+   * @param {DirectoryObject} [args.basePath] - The project base path.
+   * @param {Function} args.parser - The parser action class.
+   * @param {Function} args.formatter - The formatter action class.
+   * @param {{Parse?: Function, Format?: Function}} [args.hooks] - The hook
+   *   classes, by the kind of action they attach to.
+   * @param {number} [args.hookTimeout] - How long one hook may run, in
+   *   milliseconds. The `hookTimeout` option's default when left out.
+   * @param {Contract} args.contract - The contract the two actions agreed.
+   * @param {DirectoryObject|FileObject} [args.output] - Where results are
+   *   written; nothing is written without it.
+   * @param {boolean} [args.stdout] - Hand results back for standard output
+   *   in place of writing them.
+   * @param {object} [args.cli] - The CLI output instance.
+   */
   constructor({
     basePath,
     parser,
     formatter,
     hooks,
+    hookTimeout,
     contract,
     output,
     stdout,
@@ -45,6 +71,8 @@ export default class Conveyor {
     this.#parser = parser
     this.#formatter = formatter
     this.#hooks = hooks
+    this.#hookTimeout =
+      hookTimeout ?? ConfigurationParameters.hookTimeout.default
     this.#contract = contract
     this.#output = output
     this.#stdout = Boolean(stdout)
@@ -128,6 +156,28 @@ export default class Conveyor {
     return new FileObject(`${file.module}.${extension}`, this.#output)
   }
 
+  /**
+   * Builds the hooks for one action over one file, bounded by the configured
+   * timeout. Handing Actioneer a bare hooks object would leave it to apply
+   * its own default instead.
+   *
+   * @param {"Parse"|"Format"} kind - Which hooks class to use.
+   * @returns {ActionHooks|null} The hooks; null when none were given.
+   */
+  #hooksFor(kind) {
+    const Hooks = this.#hooks?.[kind]
+
+    if(!Hooks)
+      return null
+
+    return new ActionHooks({
+      actionKind: kind,
+      hooks: new Hooks(),
+      hookTimeout: this.#hookTimeout,
+      debug: () => {},
+    })
+  }
+
   // -- Pipeline activities --------------------------------------------------
 
   #readFile = async ctx => {
@@ -156,9 +206,10 @@ export default class Conveyor {
 
       const {content} = ctx
       const builder = new ActionBuilder(new this.#parser())
+      const hooks = this.#hooksFor("Parse")
 
-      if(this.#hooks?.Parse)
-        builder.withHooks(new this.#hooks.Parse())
+      if(hooks)
+        builder.withHooks(hooks)
 
       const runner = new ActionRunner(builder)
       const result = await runner.run(content)
@@ -202,9 +253,10 @@ export default class Conveyor {
 
     const {functions} = ctx
     const builder = new ActionBuilder(new this.#formatter())
+    const hooks = this.#hooksFor("Format")
 
-    if(this.#hooks?.Format)
-      builder.withHooks(new this.#hooks.Format())
+    if(hooks)
+      builder.withHooks(hooks)
 
     const runner = new ActionRunner(builder)
     const formatResult = await runner.run(functions)

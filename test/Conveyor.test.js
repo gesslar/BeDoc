@@ -332,6 +332,72 @@ describe("Conveyor hooks", () => {
   })
 })
 
+describe("Conveyor hook timeout", () => {
+  /**
+   * Builds a Parse hooks class whose hook takes a given time.
+   *
+   * @param {number} ms - How long the hook runs.
+   * @returns {Function} The hooks class.
+   */
+  const slow = ms => class {
+    after$splitLines = async(ctx, result) => {
+      await new Promise(resolve => setTimeout(resolve, ms))
+
+      result.functions.push({name: "from-slow-hook"})
+    }
+  }
+
+  const run = async(t, ms, o = {}) => {
+    const {conveyor: c, files, out} = await conveyor(t, {"one.txt": "alpha"}, {hooks: {Parse: slow(ms)}, ...o})
+    const result = await c.convey(files)
+
+    return {...result, out}
+  }
+
+  test("a hook that outlasts hookTimeout fails its file", async t => {
+    const {succeeded, errored} = await run(t, 250, {hookTimeout: 50})
+
+    assert.equal(succeeded.length, 0)
+    assert.equal(errored.length, 1)
+    traced(/exceeded timeout of 50ms/)(errored[0].error)
+  })
+
+  test("a hook that finishes inside hookTimeout succeeds", async t => {
+    const {succeeded, errored, out} = await run(t, 50, {hookTimeout: 2000})
+
+    assert.equal(errored.length, 0)
+    assert.equal(succeeded.length, 1)
+    assert.equal(readFileSync(join(out, "one.csv"), "utf8"), "alpha,from-slow-hook")
+  })
+
+  test("with no hookTimeout given, the configured default applies", async t => {
+    // Longer than Actioneer's own one-second default, well inside BeDoc's.
+    const {succeeded, errored} = await run(t, 1150)
+
+    assert.equal(errored.length, 0, errored[0]?.error?.message)
+    assert.equal(succeeded.length, 1)
+  })
+
+  test("the timeout bounds each hook, not the hooks of a file together", async t => {
+    // Each hook fits the timeout; the two together do not.
+    class Two {
+      after$splitLines = () => new Promise(resolve => setTimeout(resolve, 300))
+    }
+
+    class Also {
+      before$joinNames = () => new Promise(resolve => setTimeout(resolve, 300))
+    }
+
+    const {conveyor: c, files} = await conveyor(
+      t, {"one.txt": "alpha"}, {hooks: {Parse: Two, Format: Also}, hookTimeout: 500},
+    )
+    const {succeeded, errored} = await c.convey(files)
+
+    assert.equal(errored.length, 0, errored[0]?.error?.message)
+    assert.equal(succeeded.length, 1)
+  })
+})
+
 describe("Conveyor notifications", () => {
   test("announces the work set before starting", async t => {
     const {starts} = listen(t)

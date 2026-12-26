@@ -315,7 +315,7 @@ export default class BeDoc {
 
     glog.debug("Starting file processing with conveyor", 1)
 
-    const {output, maxConcurrent, stdin, stdout} = this.#options
+    const {output, maxConcurrent, hookTimeout, stdin, stdout} = this.#options
     const input = stdin ? [new StandardInput()] : this.#options.input
 
     if(!input?.length)
@@ -326,6 +326,7 @@ export default class BeDoc {
       formatter: this.#actions.formatter,
       contract: this.#contract,
       hooks: this.#hooks,
+      hookTimeout,
       glog,
       output,
       stdout,

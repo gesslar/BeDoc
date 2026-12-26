@@ -187,7 +187,7 @@ export default class Markdownformatter {
 
   #rejoinFormatted(_, settled) {
     if(Promised.hasRejected(settled))
-      Promised.throw(settled)
+      Promised.throw("Formatting functions", settled)
 
     const values = Promised.values(settled)
     const formatted = values.map(e => e.formatted)
