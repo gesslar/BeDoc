@@ -1,9 +1,10 @@
 export default class Conveyor {
-    constructor({ basePath, parser, formatter, hooks, contract, output, stdout, cli }: {
+    constructor({ basePath, parser, formatter, hooks, hookTimeout, contract, output, stdout, cli }: {
         basePath: any;
         parser: any;
         formatter: any;
         hooks: any;
+        hookTimeout: any;
         contract: any;
         output: any;
         stdout: any;

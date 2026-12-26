@@ -248,6 +248,16 @@ export class Format {
 }
 `
 
+/** A Parse hook that takes a quarter of a second, to run against a timeout. */
+export const SLOW_HOOKS_SOURCE = `export class Parse {
+  after$splitLines = async(ctx, result) => {
+    await new Promise(resolve => setTimeout(resolve, 250))
+
+    result.functions.push({name: "from-slow-hook"})
+  }
+}
+`
+
 /**
  * Writes a parser, a formatter and some sources into a fresh temp project.
  *

@@ -5,7 +5,7 @@ import {describe, test} from "node:test"
 
 import {
   bedoc, EXAMPLES, formatterSource, HOOKS_SOURCE, parserSource, project, ROOT,
-  tempDir, writeFiles,
+  SLOW_HOOKS_SOURCE, tempDir, writeFiles,
 } from "./helpers.js"
 
 const pkgJson = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
@@ -752,6 +752,68 @@ describe("bedoc hooks", () => {
     assert.ok(!plain.includes("<syntaxhighlight"))
     assert.ok(hooked.includes("<syntaxhighlight lang=\"c\">"))
     assert.ok(!hooked.includes("```c"))
+  })
+
+  test("the example formatters report why a function failed", t => {
+    const dir = tempDir(t)
+
+    writeFiles(dir, {
+      "hooks.js": "export class Format {\n" +
+        "  before$formatFunction = () => {\n" +
+        "    throw new Error(\"Deliberate hook failure\")\n" +
+        "  }\n}\n",
+    })
+
+    const formatters = [
+      EXAMPLES.markdownFormatter,
+      EXAMPLES.wikitextFormatter,
+      join(EXAMPLES.mock, "bedoc-markdown-formatter.js"),
+    ]
+
+    for(const formatter of formatters) {
+      const {status, stderr} = bedoc([
+        "--input", join(EXAMPLES.lpc, "base64.c"), "--output", join(dir, "out"),
+        "--parser", EXAMPLES.lpcParser, "--formatter", formatter,
+        "--hooks", join(dir, "hooks.js"),
+      ])
+
+      assert.equal(status, 1, formatter)
+      assert.match(stderr, /Deliberate hook failure/, formatter)
+      assert.match(stderr, /Formatting functions/, formatter)
+    }
+  })
+
+  test("--hookTimeout bounds how long a hook may run", t => {
+    const prj = project(t, {"hooks.js": SLOW_HOOKS_SOURCE})
+    const args = ["--input", "src/two.txt", "--output", prj.out, "--hooks", "hooks.js", ...discover(prj)]
+
+    const cut = bedoc([...args, "--hookTimeout", "50"], {cwd: prj.dir})
+
+    assert.equal(cut.status, 1, cut.log)
+    assert.match(cut.stderr, /exceeded timeout of 50ms/)
+    assert.equal(existsSync(join(prj.out, "two.csv")), false)
+
+    const allowed = bedoc([...args, "--hookTimeout", "5000"], {cwd: prj.dir})
+
+    assert.equal(allowed.status, 0, allowed.log)
+    assert.equal(read(prj.out, "two.csv"), "gamma,from-slow-hook")
+  })
+
+  test("hookTimeout is read from every source", t => {
+    const prj = project(t, {
+      "hooks.js": SLOW_HOOKS_SOURCE,
+      "package.json": {name: "prj", bedoc: {hookTimeout: 50}},
+    })
+    const args = ["--input", "src/two.txt", "--output", prj.out, "--hooks", "hooks.js", ...discover(prj)]
+
+    const fromProject = bedoc(args, {cwd: prj.dir})
+
+    assert.equal(fromProject.status, 1, fromProject.log)
+    assert.match(fromProject.stderr, /exceeded timeout of 50ms/)
+
+    const fromEnvironment = bedoc(args, {cwd: prj.dir, env: {BEDOC_HOOKTIMEOUT: "5000"}})
+
+    assert.equal(fromEnvironment.status, 0, fromEnvironment.log)
   })
 
   test("a missing hooks file warns and carries on", t => {
