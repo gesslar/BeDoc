@@ -69,9 +69,5 @@
     "language",
     "format",
     "hooks"
-  ],
-  "allowScripts": {
-    "@gesslar/toolkit@5.9.1": true,
-    "@gesslar/toolkit@6.0.4": true
-  }
+  ]
 }
