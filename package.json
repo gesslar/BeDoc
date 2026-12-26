@@ -44,10 +44,10 @@
     "major": "npm version major"
   },
   "dependencies": {
-    "@gesslar/actioneer": "^3.1.1",
+    "@gesslar/actioneer": "^3.1.2",
     "@gesslar/colours": "^1.0.0",
     "@gesslar/negotiator": "^1.0.0",
-    "@gesslar/toolkit": "^6.0.5",
+    "@gesslar/toolkit": "^6.0.6",
     "commander": "^15.0.0"
   },
   "devDependencies": {
