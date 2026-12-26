@@ -3,6 +3,8 @@ import {FileSystem as FS, Notify, Term} from "@gesslar/toolkit"
 import process from "node:process"
 import {stripVTControlCharacters} from "node:util"
 
+import StandardInput from "./StandardInput.js"
+
 /**
  * Glyph sets for the framed output blocks. The `unicode` set is used when the
  * terminal can render box-drawing/geometric characters; `ascii` is the plain
@@ -59,6 +61,9 @@ export default class CLIOutput  {
   /** When true, only Input/Output lines are drawn (no per-stage lines). */
   #terse
 
+  /** When true, nothing is drawn: standard output carries the result. */
+  #silent
+
   /**
    * Tracks per-file state keyed by file path/identifier.
    *
@@ -69,6 +74,10 @@ export default class CLIOutput  {
   constructor({config}) {
     this.#basePath = config.basePath
     this.#terse = Boolean(config.terse)
+    this.#silent = Boolean(config.stdout)
+
+    if(this.#silent)
+      return
 
     Notify.on("conveyor-start", this.#conveyorStart)
     Notify.on("update-data", this.#updateData)
@@ -170,10 +179,15 @@ export default class CLIOutput  {
   }
 
   render(cls=true) {
+    if(this.#silent)
+      return
+
     const lines = []
 
     for(const [file, {output, stages, size}] of this.#files) {
-      const srcRel = FS.toRelativePath(this.#basePath.path, file.path)
+      const srcRel = file instanceof StandardInput
+        ? file.path
+        : FS.toRelativePath(this.#basePath.path, file.path)
       const outRel = FS.toRelativePath(this.#basePath.path, output.path)
       const done = size.output !== undefined
 

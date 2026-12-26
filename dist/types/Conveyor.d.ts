@@ -1,11 +1,12 @@
 export default class Conveyor {
-    constructor({ basePath, parser, formatter, hooks, contract, output, cli }: {
+    constructor({ basePath, parser, formatter, hooks, contract, output, stdout, cli }: {
         basePath: any;
         parser: any;
         formatter: any;
         hooks: any;
         contract: any;
         output: any;
+        stdout: any;
         cli: any;
     });
     /**
@@ -16,6 +17,9 @@ export default class Conveyor {
     setup(builder: ActionBuilder): void;
     /**
      * Processes files through the parser→formatter pipeline with concurrency.
+     *
+     * Bound for standard output, nothing is written here: each succeeded entry
+     * carries its `content` instead, in the order the files were given.
      *
      * @param {Array<FileObject>} files - List of files to process.
      * @param {number} [maxConcurrent] - Maximum number of files to process at a time.

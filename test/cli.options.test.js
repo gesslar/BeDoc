@@ -41,7 +41,7 @@ describe("bedoc --version / --help", () => {
         "-C, --maxConcurrent", "-k, --hooks", "-o, --output", "-p, --parser",
         "-P, --formatter", "-T, --hookTimeout", "-m, --mock", "-c, --config",
         "-s, --sub", "-d, --debug", "-D, --debugLevel", "-t, --terse",
-        "-v, --version", "-h, --help",
+        "-I, --stdin", "-O, --stdout", "-v, --version", "-h, --help",
       ])
         assert.ok(stdout.includes(option), option)
     })
@@ -860,6 +860,17 @@ describe("bedoc output and exit status", () => {
     assert.ok(stdout.includes("\x1b[?1049l"))
   })
 
+  test("a failure before the alternate screen is entered does not leave it", t => {
+    const prj = project(t)
+    const {status, stdout} = bedoc(
+      ["--input", "src/one.txt", "--language", "lines", "--format", "csv", "--mock", "nowhere"],
+      {cwd: prj.dir, tty: true},
+    )
+
+    assert.equal(status, 1)
+    assert.ok(!stdout.includes("\x1b[?1049"))
+  })
+
   test("an interactive run enters and leaves the alternate screen", t => {
     const prj = project(t)
     const {status, stdout, log} = bedoc(
@@ -870,5 +881,245 @@ describe("bedoc output and exit status", () => {
     assert.equal(status, 0, log)
     assert.ok(stdout.indexOf("\x1b[?1049h") > -1)
     assert.ok(stdout.indexOf("\x1b[?1049l") > stdout.indexOf("\x1b[?1049h"))
+  })
+})
+
+describe("bedoc standard streams", () => {
+  /** A project whose own configuration describes the run over all its files. */
+  const configured = t => project(t, {
+    "package.json": {
+      name: "consumer",
+      type: "module",
+      bedoc: {input: "src/*.txt", output: "out", language: "lines", format: "csv", mock: "actions"},
+    },
+  })
+
+  test("--stdin with --stdout is a filter: the result and nothing else", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", ...discover(prj)], {cwd: prj.dir, input: "alpha\nbeta\n"},
+    )
+
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, "alpha,beta")
+    assert.equal(stderr, "")
+    assert.ok(!existsSync(prj.out))
+  })
+
+  test("short flags work", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["-I", "-O", "-l", "lines", "-f", "csv", "-m", join(prj.dir, "actions")], {cwd: prj.dir, input: "alpha\n"},
+    )
+
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, "alpha")
+  })
+
+  test("--stdin with --output writes the named file and reports progress", t => {
+    const prj = project(t)
+    const target = join(prj.dir, "made", "piped.csv")
+    const {status, stdout, log} = bedoc(
+      ["--stdin", "--output", target, ...discover(prj)], {cwd: prj.dir, input: "alpha\nbeta\n"},
+    )
+
+    assert.equal(status, 0, log)
+    assert.equal(readFileSync(target, "utf8"), "alpha,beta")
+    assert.deepEqual(readdirSync(join(prj.dir, "made")), ["piped.csv"])
+    assert.match(stdout, /Input <stdin>/)
+    assert.match(stdout, /Output .*piped\.csv/)
+  })
+
+  test("--stdin with an --output that is a directory is an error", t => {
+    const prj = project(t)
+    const {status, log} = bedoc(
+      ["--stdin", "--output", join(prj.dir, "src"), ...discover(prj)], {cwd: prj.dir, input: "alpha\n"},
+    )
+
+    assert.equal(status, 1, log)
+    assert.match(log, /Option `output` names a file when `stdin` is set/)
+    assert.deepEqual(readdirSync(join(prj.dir, "src")).sort(), ["one.txt", "two.txt"])
+  })
+
+  test("--stdout glues every result together, in the order given, adding nothing", t => {
+    const prj = project(t)
+    const forward = bedoc(["--input", "src/one.txt,src/two.txt", "--stdout", ...discover(prj)], {cwd: prj.dir})
+    const backward = bedoc(["--input", "src/two.txt,src/one.txt", "--stdout", ...discover(prj)], {cwd: prj.dir})
+
+    assert.equal(forward.status, 0, forward.log)
+    assert.equal(forward.stdout, "alpha,betagamma")
+    assert.equal(forward.stderr, "")
+    assert.equal(backward.stdout, "gammaalpha,beta")
+    assert.ok(!existsSync(prj.out))
+  })
+
+  test("--stdout gives the same text the files would hold", t => {
+    const prj = project(t)
+    const args = ["--input", "src/one.txt,src/two.txt", ...discover(prj)]
+    const {stdout} = bedoc([...args, "--stdout"], {cwd: prj.dir})
+
+    bedoc([...args, "--output", prj.out], {cwd: prj.dir})
+
+    assert.equal(stdout, read(prj.out, "one.csv") + read(prj.out, "two.csv"))
+  })
+
+  test("one failing file withholds the whole result and fails the run", t => {
+    const prj = project(t, {"src/bad.txt": "THROW"})
+    const {status, stdout, stderr} = bedoc(["--input", "src/*.txt", "--stdout", ...discover(prj)], {cwd: prj.dir})
+
+    assert.equal(status, 1, stderr)
+    assert.equal(stdout, "")
+    assert.match(stderr, /Error processing files/)
+    assert.match(stderr, /Deliberate parser failure/)
+  })
+
+  test("a failure reading from --stdin fails the run", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", ...discover(prj)], {cwd: prj.dir, input: "alpha\nTHROW\n"},
+    )
+
+    assert.equal(status, 1, stderr)
+    assert.equal(stdout, "")
+    assert.match(stderr, /Deliberate parser failure/)
+  })
+
+  test("a contract violation fails the run with standard output left empty", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", ...discover(prj)], {cwd: prj.dir, input: "alpha\nBAD\n"},
+    )
+
+    assert.equal(status, 1, stderr)
+    assert.equal(stdout, "")
+    assert.match(stderr, /Contract validation failed/)
+  })
+
+  test("a result with no content exits 0, with the warning kept off standard output", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", ...discover(prj)], {cwd: prj.dir, input: "EMPTY\n"},
+    )
+
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, "")
+    assert.match(stderr, /No output content for <stdin>/)
+  })
+
+  test("no matching action under --stdout fails, and says so on standard error", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", "--language", "cobol", "--format", "csv", "--mock", join(prj.dir, "actions")],
+      {cwd: prj.dir, input: "alpha\n"},
+    )
+
+    assert.equal(status, 1)
+    assert.equal(stdout, "")
+    assert.match(stderr, /No matching actions specified or discovered/)
+  })
+
+  test("--debug adds nothing to standard output under --stdout", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", "--debug", "--debugLevel", "4", ...discover(prj)],
+      {cwd: prj.dir, input: "alpha\n"},
+    )
+
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, "alpha")
+  })
+
+  test("an interactive terminal gets the result alone under --stdout", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", ...discover(prj)], {cwd: prj.dir, input: "alpha\n", tty: true},
+    )
+
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, "alpha")
+  })
+
+  test("a failure before any file is read leaves an interactive standard output empty", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", "--language", "lines", "--format", "csv", "--mock", "nowhere"],
+      {cwd: prj.dir, input: "alpha\n", tty: true},
+    )
+
+    assert.equal(status, 1, stderr)
+    assert.equal(stdout, "")
+    assert.match(stderr, /Mock directory .* does not exist/)
+  })
+
+  test("a stream switched off on the command line keeps the project's files", t => {
+    const prj = project(t, {
+      "package.json": {name: "prj", bedoc: {input: ["src/*.txt"], output: "out"}},
+    })
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "false", "--stdout", "false", ...discover(prj)],
+      {cwd: prj.dir, env: {BEDOC_STDIN: "true", BEDOC_STDOUT: "true"}},
+    )
+
+    assert.equal(status, 0, stderr)
+    assert.match(stdout, /Output out[\\/]one\.csv/)
+    assert.equal(read(prj.out, "one.csv"), "alpha,beta")
+    assert.equal(read(prj.out, "two.csv"), "gamma")
+  })
+
+  const clashes = {
+    stdin: ["input", ["--input", "src/one.txt", "--stdin"]],
+    stdout: ["output", ["--input", "src/one.txt", "--output", "out", "--stdout"]],
+  }
+
+  for(const [stream, [option, args]] of Object.entries(clashes)) {
+    test(`--${stream} and --${option} are mutually exclusive`, t => {
+      const prj = project(t)
+      const {status, stdout, stderr} = bedoc([...args, ...discover(prj)], {cwd: prj.dir, input: "alpha\n"})
+
+      assert.equal(status, 1, stderr)
+      assert.equal(stdout, "")
+      assert.match(stderr, new RegExp(`Options \`${option}\` and \`${stream}\` are mutually exclusive`))
+      assert.ok(!existsSync(prj.out))
+    })
+  }
+
+  test("the streams take over from a project's own input and output, quietly", t => {
+    const prj = configured(t)
+    const {status, stdout, stderr} = bedoc(["--stdin", "--stdout"], {cwd: prj.dir, input: "delta\n"})
+
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, "delta")
+    assert.equal(stderr, "")
+    assert.ok(!existsSync(prj.out))
+  })
+
+  test("the project's own run is unchanged beside them", t => {
+    const prj = configured(t)
+    const {status, log} = bedoc([], {cwd: prj.dir})
+
+    assert.equal(status, 0, log)
+    assert.deepEqual(readdirSync(prj.out).sort(), ["one.csv", "two.csv"])
+  })
+
+  test("--stdin alone, in a project whose output folder exists, is an error", t => {
+    const prj = configured(t)
+
+    bedoc([], {cwd: prj.dir})
+
+    const {status, log} = bedoc(["--stdin"], {cwd: prj.dir, input: "delta\n"})
+
+    assert.equal(status, 1, log)
+    assert.match(log, /Option `output` names a file when `stdin` is set/)
+    assert.deepEqual(readdirSync(prj.out).sort(), ["one.csv", "two.csv"])
+  })
+
+  test("BEDOC_STDIN and BEDOC_STDOUT switch the streams on", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      discover(prj), {cwd: prj.dir, input: "alpha\n", env: {BEDOC_STDIN: "true", BEDOC_STDOUT: "true"}},
+    )
+
+    assert.equal(status, 0, stderr)
+    assert.equal(stdout, "alpha")
   })
 })

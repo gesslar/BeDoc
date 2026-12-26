@@ -7,6 +7,7 @@ const ConfigurationParameters = Data.deepFreezeObject({
     description: "Glob pattern (or array of patterns) to match files",
     type: Data.newTypeSpec("string|string[]"),
     required: true,
+    exclusiveOf: "stdin",
     path: {
       type: "file",
       mustExist: true,
@@ -56,12 +57,17 @@ const ConfigurationParameters = Data.deepFreezeObject({
   output: {
     short: "o",
     param: "dir",
-    description: "Output directory",
+    description: "Output directory, or the output file with --stdin",
     type: Data.newTypeSpec("string"),
     required: false,
+    exclusiveOf: "stdout",
     path: {
       type: "directory",
       mustExist: true,
+      // Standard input is one document, so there `output` names its file.
+      with: {
+        stdin: {type: "file"},
+      },
     },
   },
   parser: {
@@ -147,6 +153,26 @@ const ConfigurationParameters = Data.deepFreezeObject({
     type: Data.newTypeSpec("boolean"),
     required: false,
     default: false,
+  },
+  stdin: {
+    short: "I",
+    description: "Read one source document from standard input",
+    type: Data.newTypeSpec("boolean"),
+    required: false,
+    default: false,
+    exclusiveOf: "input",
+    // Switching a single run over to the streams is what these are for, so
+    // replacing a softer source's `input` or `output` is not worth a warning.
+    quietOverride: true,
+  },
+  stdout: {
+    short: "O",
+    description: "Write the result to standard output, and nothing else",
+    type: Data.newTypeSpec("boolean"),
+    required: false,
+    default: false,
+    exclusiveOf: "output",
+    quietOverride: true,
   },
 })
 

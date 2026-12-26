@@ -14,6 +14,10 @@ import CLIOutput from "./CLIOutput.js"
 
 // Main entry point
 void (async() => {
+  // Whether the terminal is showing the alternate screen, which must be left
+  // again however the run ends, and only then.
+  let onAltScreen = false
+
   try {
     const glog = new Glog()
       .withName("BeDoc")
@@ -121,18 +125,30 @@ void (async() => {
 
     if(!(bedoc instanceof BeDoc)) {
       if(Data.isPlainObject(bedoc)) {
+        // With `stdout` a caller is waiting on a result, so having none to
+        // give is a failure, reported away from the result stream.
+        if(config.stdout) {
+          Term.error(bedoc.message)
+          process.exit(1)
+        }
+
         Term.info(bedoc.message)
         process.exit(0)
       }
     }
 
-    if(Term.isInteractive)
+    // Standard output is the result's alone under `stdout`.
+    if(Term.isInteractive && !config.stdout) {
       Term.altScreen()
+      onAltScreen = true
+    }
 
     const result = await bedoc.processFiles()
 
-    if(Term.isInteractive)
+    if(onAltScreen) {
       Term.mainScreen()
+      onAltScreen = false
+    }
 
     cliOutput.render(false)
 
@@ -148,7 +164,7 @@ void (async() => {
       process.exitCode = 1
     }
   } catch(error) {
-    if(Term.isInteractive)
+    if(onAltScreen)
       Term.mainScreen()
 
     Sass.new("Starting BeDoc", error).report(true)

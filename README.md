@@ -68,6 +68,25 @@ bedoc --parser ./my-parser.js --formatter ./my-formatter.js \
 The two styles mix: name one file and let BeDoc find the other
 (`--parser ./my-parser.js --format markdown`).
 
+BeDoc also works as a filter. `--stdin` reads one source document from
+standard input, and `--stdout` writes the result to standard output and
+nothing else:
+
+```bash
+bedoc --language lpc --format markdown --stdin --stdout < src/thing.c > thing.md
+```
+
+Each stands in for its file counterpart, so they are used instead of `--input`
+and `--output`, and either works without the other:
+
+- `--stdin --output docs/thing.md` writes that one file. With `--stdin`,
+  `--output` names a file, since standard input has no name to build one from.
+- `--input "src/**/*.c" --stdout` writes every result, in input order, one
+  directly after another.
+
+When a run fails under `--stdout`, BeDoc exits with status 1, reports on
+standard error, and leaves standard output empty.
+
 The same options can live in a config file (`bedoc --config bedoc.json5`), in
 a `bedoc` section of your `package.json`, or in `BEDOC_*` environment
 variables. Run `bedoc --help` for the full list.
@@ -102,6 +121,11 @@ for(const {warning} of result.warned)
 for(const {input, error} of result.errored)
   console.error(input.path, error.message)
 ```
+
+`stdin` and `stdout` are options here too. With `stdout: true`,
+`processFiles()` writes the results to `process.stdout` itself once every file
+has succeeded; each `succeeded` entry then has no `output` and carries its text
+as `content`.
 
 `options` is all `BeDoc.new` needs. It also accepts:
 

@@ -1,5 +1,6 @@
 import {DirectoryObject, FileObject} from "@gesslar/toolkit"
 import assert from "node:assert/strict"
+import {mkdirSync} from "node:fs"
 import {join} from "node:path"
 import process from "node:process"
 import {describe, test} from "node:test"
@@ -1130,5 +1131,161 @@ describe("Configuration from the CLI", () => {
     const {base} = setup(t)
 
     await assert.rejects(validateCLI(base, {language: "lpc"}), /Missing mandatory key `input`/)
+  })
+})
+
+describe("Configuration standard streams", () => {
+  test("stdin stands in for the required input", async t => {
+    const {base} = setup(t)
+    const config = await validate(base, {stdin: true})
+
+    assert.equal(config.stdin, true)
+    assert.equal(config.input, undefined)
+  })
+
+  test("with neither stdin nor input, input is still missing", async t => {
+    const {base} = setup(t)
+
+    await assert.rejects(validate(base, {stdout: true}), /Missing mandatory key `input`/)
+  })
+
+  for(const [stream, option, value] of [["stdin", "input", "*.c"], ["stdout", "output", "out"]]) {
+    test(`${stream} and ${option} cannot be combined`, async t => {
+      const {base} = setup(t)
+
+      await assert.rejects(validate(base, {input: "*.c", [option]: value, [stream]: true}), {
+        name: "SyntaxError",
+        message: `Options \`${option}\` and \`${stream}\` are mutually exclusive`,
+      })
+    })
+
+    test(`${stream} and ${option} in package.json cannot be combined`, async t => {
+      const {base} = setup(t)
+
+      await assert.rejects(validate(base, {input: "*.c", project: {[option]: value, [stream]: true}}), {
+        message: `Options \`${option}\` and \`${stream}\` are mutually exclusive`,
+      })
+    })
+  }
+
+  test("stdin replaces a softer input without a warning", async t => {
+    const {base} = setup(t)
+    const config = await validate(base, {stdin: true, project: {input: "*.c"}})
+
+    assert.equal(config.stdin, true)
+    assert.equal(config.input, undefined)
+    assert.equal(config.warnings, undefined)
+  })
+
+  test("stdout replaces a softer output without a warning", async t => {
+    const {base, dir} = setup(t, {"out.json": {output: "out"}})
+    const config = await validate(base, {input: "*.c", stdout: true, config: join(dir, "out.json")})
+
+    assert.equal(config.stdout, true)
+    assert.equal(config.output, undefined)
+    assert.equal(config.warnings, undefined)
+  })
+
+  test("an explicit input replaces a softer stdin, and says so", async t => {
+    const {base} = setup(t)
+    const config = await validate(base, {input: "*.c", project: {stdin: true}})
+
+    assert.deepEqual(names(config.input), ["a.c", "b.c"])
+    assert.ok(!config.stdin)
+    assert.deepEqual(config.warnings, ["`input` from the options given overrides `stdin` from package.json"])
+  })
+
+  test("BEDOC_STDIN and BEDOC_STDOUT are read as booleans", async t => {
+    const {base} = setup(t)
+
+    setEnv(t, {stdin: "true", stdout: "true"})
+
+    const config = await validate(base, {})
+
+    assert.equal(config.stdin, true)
+    assert.equal(config.stdout, true)
+  })
+
+  test("a stream switched off in the environment displaces nothing", async t => {
+    const {base} = setup(t)
+
+    setEnv(t, {stdin: "false", stdout: "false"})
+
+    const config = await validate(base, {project: {input: "*.c", output: "out"}})
+
+    assert.deepEqual(names(config.input), ["a.c", "b.c"])
+    assert.ok(config.output instanceof DirectoryObject)
+    assert.equal(config.stdin, false)
+    assert.equal(config.stdout, false)
+  })
+
+  test("a stream switched off by a more specific source keeps the file setting", async t => {
+    const {base} = setup(t)
+
+    setEnv(t, {stdin: "true", stdout: "true"})
+
+    const config = await validate(base, {
+      stdin: false, stdout: false, project: {input: "*.c", output: "out"},
+    })
+
+    assert.deepEqual(names(config.input), ["a.c", "b.c"])
+    assert.ok(config.output instanceof DirectoryObject)
+    assert.equal(config.stdin, false)
+    assert.equal(config.stdout, false)
+    assert.equal(config.warnings, undefined)
+  })
+
+  test("a stream switched off in the environment voids a softer switch", async t => {
+    const {base, dir} = setup(t, {"streams.json": {stdin: true, stdout: true}})
+
+    setEnv(t, {stdin: "false", stdout: "false"})
+
+    // The config file's switches are void, so they must not displace the
+    // file settings in package.json, which is softer still.
+    const config = await validate(base, {
+      config: join(dir, "streams.json"), project: {input: "*.c", output: "out"},
+    })
+
+    assert.deepEqual(names(config.input), ["a.c", "b.c"])
+    assert.ok(config.output instanceof DirectoryObject)
+    assert.equal(config.stdin, false)
+    assert.equal(config.stdout, false)
+  })
+
+  test("with stdin, output names the file itself", async t => {
+    const {base, dir} = setup(t)
+    const config = await validate(base, {stdin: true, output: join(dir, "made", "doc.md")})
+
+    assert.ok(config.output instanceof FileObject)
+    assert.equal(config.output.path, join(dir, "made", "doc.md"))
+  })
+
+  test("without stdin, output is still a directory", async t => {
+    const {base, dir} = setup(t)
+    const config = await validate(base, {input: "*.c", output: join(dir, "doc.md")})
+
+    assert.ok(config.output instanceof DirectoryObject)
+  })
+
+  test("with stdin, an output that is a directory is refused", async t => {
+    const {base, dir} = setup(t)
+
+    mkdirSync(join(dir, "docs"))
+
+    await assert.rejects(validate(base, {stdin: true, output: join(dir, "docs")}), {
+      name: "SyntaxError",
+      message: /^Option `output` names a file when `stdin` is set, but `.*docs` is a directory$/,
+    })
+  })
+
+  test("the directory a softer source names is refused the same way", async t => {
+    const {base, dir} = setup(t)
+
+    mkdirSync(join(dir, "docs"))
+
+    await assert.rejects(
+      validate(base, {stdin: true, project: {input: "*.c", output: join(dir, "docs")}}),
+      /names a file when `stdin` is set/,
+    )
   })
 })
