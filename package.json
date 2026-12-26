@@ -33,7 +33,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "types": "node -e \"require('fs').rmSync('types',{recursive:true,force:true});\" && tsc -p tsconfig.types.json",
+    "types": "node -e \"require('fs').rmSync('dist/types',{recursive:true,force:true});\" && tsc -p tsconfig.types.json",
     "test": "node --test test/*.test.js",
     "test:coverage": "node --test --experimental-test-coverage test/*.test.js",
     "check": "npx -y npm-check-updates",
