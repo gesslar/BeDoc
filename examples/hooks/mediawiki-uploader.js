@@ -1,5 +1,3 @@
-import fetch, {FormData} from "node-fetch"
-
 class MediaWikiUploader {
   constructor() {}
 
