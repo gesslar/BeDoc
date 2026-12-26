@@ -973,6 +973,17 @@ describe("bedoc standard streams", () => {
     assert.match(stderr, /Deliberate parser failure/)
   })
 
+  test("a contract violation fails the run with standard output left empty", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", ...discover(prj)], {cwd: prj.dir, input: "alpha\nBAD\n"},
+    )
+
+    assert.equal(status, 1, stderr)
+    assert.equal(stdout, "")
+    assert.match(stderr, /Contract validation failed/)
+  })
+
   test("a result with no content exits 0, with the warning kept off standard output", t => {
     const prj = project(t)
     const {status, stdout, stderr} = bedoc(
