@@ -33,30 +33,31 @@
     "node": ">=24"
   },
   "scripts": {
+    "types": "node -e \"require('fs').rmSync('types',{recursive:true,force:true});\" && tsc -p tsconfig.types.json",
     "test": "node --test test/*.test.js",
     "test:coverage": "node --test --experimental-test-coverage test/*.test.js",
+    "check": "npx -y npm-check-updates",
     "update": "npx -y npm-check-updates -u && npm install",
     "lint": "npx eslint .",
     "lint:fix": "npx eslint . --fix",
-    "pr": "gt submit -p --ai",
     "patch": "npm version patch",
     "minor": "npm version minor",
     "major": "npm version major"
   },
   "dependencies": {
     "@gesslar/actioneer": "^3.1.2",
-    "@gesslar/colours": "^1.0.0",
+    "@gesslar/colours": "^1.0.2",
     "@gesslar/negotiator": "^1.0.1",
     "@gesslar/toolkit": "^6.0.6",
-    "commander": "^15.0.0"
+    "commander": "^15.1.0"
   },
   "devDependencies": {
-    "@gesslar/uglier": "^2.4.1",
-    "axios": "^1.18.0",
-    "chokidar": "^6.0.0",
-    "dotenv": "^18.0.0",
-    "eslint": "^10.5.0",
-    "form-data": "^4.0.6",
+    "@gesslar/uglier": "^2.4.2",
+    "axios": "^1.23.0",
+    "chokidar": "^6.0.1",
+    "dotenv": "^18.0.10",
+    "eslint": "^10.17.0",
+    "form-data": "^4.0.7",
     "node-fetch": "^3.3.2"
   },
   "keywords": [
