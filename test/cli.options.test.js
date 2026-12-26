@@ -860,6 +860,17 @@ describe("bedoc output and exit status", () => {
     assert.ok(stdout.includes("\x1b[?1049l"))
   })
 
+  test("a failure before the alternate screen is entered does not leave it", t => {
+    const prj = project(t)
+    const {status, stdout} = bedoc(
+      ["--input", "src/one.txt", "--language", "lines", "--format", "csv", "--mock", "nowhere"],
+      {cwd: prj.dir, tty: true},
+    )
+
+    assert.equal(status, 1)
+    assert.ok(!stdout.includes("\x1b[?1049"))
+  })
+
   test("an interactive run enters and leaves the alternate screen", t => {
     const prj = project(t)
     const {status, stdout, log} = bedoc(
@@ -1026,6 +1037,33 @@ describe("bedoc standard streams", () => {
 
     assert.equal(status, 0, stderr)
     assert.equal(stdout, "alpha")
+  })
+
+  test("a failure before any file is read leaves an interactive standard output empty", t => {
+    const prj = project(t)
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "--stdout", "--language", "lines", "--format", "csv", "--mock", "nowhere"],
+      {cwd: prj.dir, input: "alpha\n", tty: true},
+    )
+
+    assert.equal(status, 1, stderr)
+    assert.equal(stdout, "")
+    assert.match(stderr, /Mock directory .* does not exist/)
+  })
+
+  test("a stream switched off on the command line keeps the project's files", t => {
+    const prj = project(t, {
+      "package.json": {name: "prj", bedoc: {input: ["src/*.txt"], output: "out"}},
+    })
+    const {status, stdout, stderr} = bedoc(
+      ["--stdin", "false", "--stdout", "false", ...discover(prj)],
+      {cwd: prj.dir, env: {BEDOC_STDIN: "true", BEDOC_STDOUT: "true"}},
+    )
+
+    assert.equal(status, 0, stderr)
+    assert.match(stdout, /Output out[\\/]one\.csv/)
+    assert.equal(read(prj.out, "one.csv"), "alpha,beta")
+    assert.equal(read(prj.out, "two.csv"), "gamma")
   })
 
   const clashes = {

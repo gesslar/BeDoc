@@ -454,6 +454,15 @@ export default class Configuration {
       return option?.source !== "default" &&
         Boolean(this.#coerce(key, option?.value))
     }
+    // Whether a source says anything at all for an option, even to turn it
+    // off.
+    const stated = (layer, key) => {
+      const option = layer.options?.[key]
+
+      return layer.source === "entry"
+        ? option !== undefined && option.source !== "default"
+        : option !== undefined
+    }
 
     for(const [key, param] of Object.entries(ConfigurationParameters)) {
       const partner = param.exclusiveOf
@@ -471,6 +480,20 @@ export default class Configuration {
             `Options \`${key}\` and \`${partner}\` are mutually exclusive`,
           )
         }
+      }
+
+      // A source may turn an option off (`stdin: false`). That settles the
+      // option for every softer source, so what they said for it is dropped
+      // here, before it can displace its partner on their behalf.
+      for(const option of [key, partner]) {
+        allOptions.forEach((layer, index) => {
+          if(!stated(layer, option) || given(layer, option))
+            return
+
+          allOptions
+            .slice(0, index)
+            .forEach(lower => delete lower.options?.[option])
+        })
       }
 
       allOptions.forEach((layer, index) => {

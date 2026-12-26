@@ -1219,6 +1219,39 @@ describe("Configuration standard streams", () => {
     assert.equal(config.stdout, false)
   })
 
+  test("a stream switched off by a more specific source keeps the file setting", async t => {
+    const {base} = setup(t)
+
+    setEnv(t, {stdin: "true", stdout: "true"})
+
+    const config = await validate(base, {
+      stdin: false, stdout: false, project: {input: "*.c", output: "out"},
+    })
+
+    assert.deepEqual(names(config.input), ["a.c", "b.c"])
+    assert.ok(config.output instanceof DirectoryObject)
+    assert.equal(config.stdin, false)
+    assert.equal(config.stdout, false)
+    assert.equal(config.warnings, undefined)
+  })
+
+  test("a stream switched off in the environment voids a softer switch", async t => {
+    const {base, dir} = setup(t, {"streams.json": {stdin: true, stdout: true}})
+
+    setEnv(t, {stdin: "false", stdout: "false"})
+
+    // The config file's switches are void, so they must not displace the
+    // file settings in package.json, which is softer still.
+    const config = await validate(base, {
+      config: join(dir, "streams.json"), project: {input: "*.c", output: "out"},
+    })
+
+    assert.deepEqual(names(config.input), ["a.c", "b.c"])
+    assert.ok(config.output instanceof DirectoryObject)
+    assert.equal(config.stdin, false)
+    assert.equal(config.stdout, false)
+  })
+
   test("with stdin, output names the file itself", async t => {
     const {base, dir} = setup(t)
     const config = await validate(base, {stdin: true, output: join(dir, "made", "doc.md")})
