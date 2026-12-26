@@ -113,7 +113,7 @@ The suite lives in `test/`:
 | --- | --- |
 | `Configuration.test.js` | Option sources, their precedence, profiles, type conversion, `exclude` |
 | `Discovery.test.js` | Finding actions in a mock directory, `node_modules`, and the current package |
-| `Conveyor.test.js` | The per-file read → parse → validate → format → write pipeline |
+| `Conveyor.test.js` | The per-file read → parse → validate → format → write pipeline, from files or standard input |
 | `BeDoc.test.js` | Building a BeDoc instance, action selection, hooks, `processFiles` |
 | `CLIOutput.test.js` | Progress rendering, glyph sets, colour |
 | `constants.test.js` | The frozen constants and the action schema |
@@ -123,7 +123,8 @@ The suite lives in `test/`:
 `test/helpers.js` holds what the tests share: temp directories that clean up
 after themselves, small generated parser and formatter modules
 (`parserSource()`, `formatterSource()`), a ready-made temp project
-(`project()`), and `bedoc()` for running the CLI in a child process.
+(`project()`), and `bedoc()` for running the CLI in a child process (pass
+`input` to feed its standard input).
 
 A few conventions:
 
